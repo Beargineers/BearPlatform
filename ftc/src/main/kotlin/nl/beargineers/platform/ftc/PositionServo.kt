@@ -21,6 +21,10 @@ class PositionServo(
     /** Name in the robot configuration, if it differs from [name] */
     device: String = name,
     direction: Direction = Direction.FORWARD,
+    /** Pulse width for position 0 when the device needs another than the SDK's 600 µs, like an Axon's 500 */
+    pwmMin: Double? = null,
+    /** Pulse width for position 1 when the device needs another than the SDK's 2400 µs, like an Axon's 2500 */
+    pwmMax: Double? = null,
 ) : Component(parent, name) {
     val direction by config(direction)
 
@@ -28,8 +32,8 @@ class PositionServo(
      * Pulse widths in microseconds for positions 0 and 1, when the device needs other ones than the SDK's 600 and
      * 2400: goBILDA's RGB indicator light wants 500 and 2500
      */
-    val pwmMin by optionalConfig<Double>()
-    val pwmMax by optionalConfig<Double>()
+    val pwmMin by optionalConfig(pwmMin)
+    val pwmMax by optionalConfig(pwmMax)
 
     /** The SDK servo, for anything this class doesn't cover */
     val device: Servo by hardware(device)
