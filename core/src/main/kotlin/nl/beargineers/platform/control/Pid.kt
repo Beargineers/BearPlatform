@@ -11,6 +11,13 @@ import kotlin.time.TimeSource
 data class PidGains(val p: Double, val i: Double = 0.0, val d: Double = 0.0)
 
 /**
+ * Gains of a PID controller with a feedforward term [f], which gives output in proportion to the target itself, like
+ * the REV hub's own speed control. In config: `shooter.motor.hubVelocityGains = p=12, i=1.2, d=0, f=11.7`, or just
+ * `12, 1.2, 0, 11.7`.
+ */
+data class PidfGains(val p: Double, val i: Double = 0.0, val d: Double = 0.0, val f: Double = 0.0)
+
+/**
  * A PID controller: turns an error, how far something is from its target, into an output, usually motor power.
  * Call [update] once per loop with `target - measured`, in any unit, and the gains are per that unit:
  *

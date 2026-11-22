@@ -14,6 +14,7 @@ import com.qualcomm.robotcore.hardware.HardwareMap
 import com.qualcomm.robotcore.hardware.LED
 import com.qualcomm.robotcore.hardware.NormalizedColorSensor
 import com.qualcomm.robotcore.hardware.NormalizedRGBA
+import com.qualcomm.robotcore.hardware.PIDFCoefficients
 import com.qualcomm.robotcore.hardware.PwmControl
 import com.qualcomm.robotcore.hardware.Servo
 import nl.beargineers.platform.component.RobotRunner
@@ -38,10 +39,10 @@ class FakeHardwareMap : HardwareMap(null, null) {
 }
 
 /** An [FtcHost] with an empty robot configuration; add fake devices to [hardware] */
-class TestFtcHost(hardwareAvailable: Boolean = true) : FtcHost {
+class TestFtcHost(hardwareAvailable: Boolean = true, log: (String) -> Unit = {}) : FtcHost {
     val hardware = FakeHardwareMap()
     val time = TestTimeSource()
-    override val runner = RobotRunner(time)
+    override val runner = RobotRunner(time, log)
     var voltage: Double? = null
     override val batteryVoltage: Double? get() = voltage
     var reader: DeviceReader? = null
@@ -62,6 +63,11 @@ class FakeMotor {
     var mode = DcMotor.RunMode.RUN_USING_ENCODER
     var position = 0
     var ticksPerSecond = 0.0
+    var targetTicksPerSecond: Double? = null
+    var velocityWrites = 0
+    var modeWrites = 0
+    var velocityGains: PIDFCoefficients? = null
+    var gainWrites = 0
 
     val device: DcMotorEx = fake { method, args ->
         when (method) {
@@ -69,11 +75,26 @@ class FakeMotor {
                 power = args[0] as Double
                 powerWrites++
             }
+            "setVelocity" -> if (args.size == 1) {
+                // Like the SDK: a target velocity puts the hub in its speed mode
+                targetTicksPerSecond = args[0] as Double
+                mode = DcMotor.RunMode.RUN_USING_ENCODER
+                velocityWrites++
+            } else Unanswered
+            "getPIDFCoefficients" -> velocityGains ?: PIDFCoefficients(10.0, 3.0, 0.0, 0.0)
+            "setPIDFCoefficients" -> {
+                check(args[0] == DcMotor.RunMode.RUN_USING_ENCODER)
+                velocityGains = args[1] as PIDFCoefficients
+                gainWrites++
+            }
             "getPower" -> power
             "setDirection" -> direction = args[0] as DcMotorSimple.Direction
             "getDirection" -> direction
             "setZeroPowerBehavior" -> zeroPowerBehavior = args[0] as DcMotor.ZeroPowerBehavior
-            "setMode" -> mode = args[0] as DcMotor.RunMode
+            "setMode" -> {
+                mode = args[0] as DcMotor.RunMode
+                modeWrites++
+            }
             "getCurrentPosition" -> position
             "getVelocity" -> if (args.isEmpty()) ticksPerSecond else Unanswered
             else -> Unanswered

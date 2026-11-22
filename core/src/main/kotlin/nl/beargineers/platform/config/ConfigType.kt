@@ -2,6 +2,7 @@ package nl.beargineers.platform.config
 
 import nl.beargineers.platform.control.Feedforward
 import nl.beargineers.platform.control.PidGains
+import nl.beargineers.platform.control.PidfGains
 import nl.beargineers.platform.geometry.Field
 import nl.beargineers.platform.geometry.Point
 import nl.beargineers.platform.geometry.Pose
@@ -52,6 +53,10 @@ internal fun standardConfigTypes(): Map<KClass<*>, ConfigType<*>> = mapOf(
         val (p, i, d) = parseNamedNumbers(text, listOf("p", "i", "d"), "PID gains like 'p=0.02, i=0, d=0.001'")
         PidGains(p, i, d)
     }) { "p=${formatNumber(it.p)}, i=${formatNumber(it.i)}, d=${formatNumber(it.d)}" },
+    PidfGains::class to ConfigType("PIDF gains", { text ->
+        val (p, i, d, f) = parseNamedNumbers(text, listOf("p", "i", "d", "f"), "PIDF gains like 'p=12, i=1.2, d=0, f=11.7'")
+        PidfGains(p, i, d, f)
+    }) { "p=${formatNumber(it.p)}, i=${formatNumber(it.i)}, d=${formatNumber(it.d)}, f=${formatNumber(it.f)}" },
     Feedforward::class to ConfigType("feedforward", { text ->
         val (kS, kV, kA) = parseNamedNumbers(text, listOf("kS", "kV", "kA"), "feedforward like 'kS=0.04, kV=0.0085, kA=0'")
         Feedforward(kS, kV, kA)

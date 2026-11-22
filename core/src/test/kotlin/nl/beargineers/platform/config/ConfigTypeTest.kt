@@ -3,6 +3,7 @@ package nl.beargineers.platform.config
 import nl.beargineers.platform.assertClose
 import nl.beargineers.platform.control.Feedforward
 import nl.beargineers.platform.control.PidGains
+import nl.beargineers.platform.control.PidfGains
 import nl.beargineers.platform.geometry.Field
 import nl.beargineers.platform.geometry.FieldDirection
 import nl.beargineers.platform.geometry.FieldSymmetry
@@ -121,6 +122,8 @@ class ConfigTypeTest {
         assertEquals(PidGains(0.02), parse(PidGains::class, "0.02"))
         assertEquals(PidGains(0.02, 0.0, 0.001), parse(PidGains::class, "d=0.001, P = 0.02"))
         assertEquals(Feedforward(0.04, 0.0085), parse(Feedforward::class, "kS=0.04, kV=0.0085"))
+        assertEquals(PidfGains(12.0, 1.2, 0.0, 11.7), parse(PidfGains::class, "12, 1.2, 0, 11.7"))
+        assertEquals(PidfGains(12.0, f = 11.7), parse(PidfGains::class, "f=11.7, p=12"))
 
         assertFailsWith<IllegalArgumentException> { parse(PidGains::class, "0.02, 0, 0.001, 0.3") }
         assertFailsWith<IllegalArgumentException> { parse(PidGains::class, "p=0.02, 0.001") }
