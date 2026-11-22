@@ -3,6 +3,7 @@ package nl.beargineers.platform.config
 import nl.beargineers.platform.control.Feedforward
 import nl.beargineers.platform.control.PidGains
 import nl.beargineers.platform.control.PidfGains
+import nl.beargineers.platform.control.SpeedTable
 import nl.beargineers.platform.geometry.Field
 import nl.beargineers.platform.geometry.Point
 import nl.beargineers.platform.geometry.Pose
@@ -57,6 +58,15 @@ internal fun standardConfigTypes(): Map<KClass<*>, ConfigType<*>> = mapOf(
         val (p, i, d, f) = parseNamedNumbers(text, listOf("p", "i", "d", "f"), "PIDF gains like 'p=12, i=1.2, d=0, f=11.7'")
         PidfGains(p, i, d, f)
     }) { "p=${formatNumber(it.p)}, i=${formatNumber(it.i)}, d=${formatNumber(it.d)}, f=${formatNumber(it.f)}" },
+    SpeedTable::class to ConfigType("speed table", { text ->
+        val points = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { point ->
+            val parts = point.split(':')
+            if (parts.size != 2) fail("expected distance: speed pairs like '100cm: 3200rpm, 200cm: 3600rpm'")
+            parseDistance(parts[0].trim()) to parseTurnSpeed(parts[1].trim())
+        }
+        if (points.isEmpty()) fail("expected distance: speed pairs like '100cm: 3200rpm, 200cm: 3600rpm'")
+        SpeedTable(points)
+    }) { table -> table.points.joinToString { (d, v) -> "${formatDistance(d)}: ${formatNumber(v.inRpm)}rpm" } },
     Feedforward::class to ConfigType("feedforward", { text ->
         val (kS, kV, kA) = parseNamedNumbers(text, listOf("kS", "kV", "kA"), "feedforward like 'kS=0.04, kV=0.0085, kA=0'")
         Feedforward(kS, kV, kA)

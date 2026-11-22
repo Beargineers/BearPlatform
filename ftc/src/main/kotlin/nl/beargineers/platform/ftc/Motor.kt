@@ -98,6 +98,15 @@ class Motor(
     val hubVelocityGains by optionalConfig<PidfGains>()
 
     /**
+     * Gains the motor's owner gives it when its own [hubVelocityGains] isn't set, like a flywheel's for all its motors,
+     * with the setting's key for messages
+     */
+    internal var ownerGains: (() -> PidfGains?)? = null
+    internal var ownerGainsKey: String? = null
+
+    private val gains: PidfGains? get() = hubVelocityGains ?: ownerGains?.invoke()
+
+    /**
      * A new [targetVelocity] is sent to the hub only once it differs from the target the hub has by at least this share
      * of it: a target that follows something changing, like the distance to a goal, would otherwise be sent every loop.
      * Stopping is always sent exactly.
@@ -186,13 +195,13 @@ class Motor(
     private var gainsReported = false
 
     private fun sendVelocity(ticksPerSecond: Double) {
-        if (!gainsReported && hubVelocityGains == null) {
+        if (!gainsReported && gains == null) {
             gainsReported = true
             // One read of the hub, the first time: its gains are left from whoever set them last
             runCatching { device.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER) }.getOrNull()?.let { gains ->
                 log(
                     "the hub's speed control has gains p=${gains.p}, i=${gains.i}, d=${gains.d}, f=${gains.f}, left from " +
-                        "before. Set $configScope.hubVelocityGains to be sure which."
+                        "before. Set ${ownerGainsKey ?: "$configScope.hubVelocityGains"} to be sure which."
                 )
             }
         }
@@ -276,7 +285,7 @@ class Motor(
             appliedBrake = brake
         }
         applyMode()
-        val gains = hubVelocityGains
+        val gains = gains
         if (gains != appliedGains) {
             if (gains != null) {
                 timed("motor writes", counted = true) {
