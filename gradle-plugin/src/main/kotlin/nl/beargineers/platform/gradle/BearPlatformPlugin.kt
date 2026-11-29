@@ -11,6 +11,7 @@ import java.util.Properties
 /**
  * Tasks that talk to a robot running BearPlatform, for the season project's app module (TeamCode):
  * - `sendConfig` sends the module's `res/raw/config.properties` to the robot, where it takes effect right away;
+ * - `pullConfig` writes the robot's config into that file: settings changed on the robot, like tuning results;
  * - `downloadMatchLogs` downloads the SDK's match logs into `matchLogs/`, and deletes them from the robot;
  * - `robotCommand --name="forward 60 cm"` starts a command the running opmode offers; without a name, it lists them.
  *
@@ -37,6 +38,10 @@ class BearPlatformPlugin : Plugin<Project> {
             task.description = "Sends the config to the robot, where it takes effect right away. --file=... sends another."
             task.file.convention(extension.config)
             task.invocationDir = invocationDir
+        }
+        project.tasks.register("pullConfig", PullConfig::class.java) { task ->
+            task.description = "Writes the robot's config into the module's config.properties: settings changed on the robot, like tuning results."
+            task.file.convention(extension.config)
         }
         project.tasks.register("downloadMatchLogs", DownloadMatchLogs::class.java) { task ->
             task.description = "Downloads the SDK's match logs into matchLogs/, and deletes them from the robot."
@@ -77,7 +82,7 @@ abstract class BearPlatformExtension {
      */
     abstract val robot: Property<String>
 
-    /** The config `sendConfig` sends: the module's `src/main/res/raw/config.properties` */
+    /** The config `sendConfig` sends and `pullConfig` writes: the module's `src/main/res/raw/config.properties` */
     abstract val config: RegularFileProperty
 
     /** Where `downloadMatchLogs` puts the logs: the module's `matchLogs` folder */

@@ -25,6 +25,7 @@ private class FakeRobot : AutoCloseable {
     var configBody: String? = null
     var configType: String? = null
     var configAnswer = 200 to "Saved\n"
+    var robotConfig = "# The robot's settings\narm.power = 0.7\nclaw.open = 25°\n"
     var running = true
     var commands = listOf("forward 60 cm", "turn")
     var matchLogs = mapOf("2026-10-15/match-1.txt" to "first", "match-2.txt" to "second")
@@ -34,6 +35,10 @@ private class FakeRobot : AutoCloseable {
     init {
         server.createContext("/bear/config.properties") { exchange ->
             requests += "${exchange.requestMethod} ${exchange.requestURI}"
+            if (exchange.requestMethod == "GET") {
+                answer(exchange, 200, robotConfig)
+                return@createContext
+            }
             configBody = exchange.requestBody.readBytes().toString(Charsets.UTF_8)
             configType = exchange.requestHeaders.getFirst("Content-Type")
             answer(exchange, configAnswer.first, configAnswer.second)
@@ -127,6 +132,39 @@ class RobotTasksTest {
     }
 
     @Test
+    fun pullsTheRobotsConfigSayingWhatChanged() {
+        robot.robotConfig = "# The robot's settings\narm.power = 0.8\nclaw.open = 25°\n\n[beta]\nfollower.frictionPower = 0.11\n"
+        val result = run("pullConfig")
+        assertTrue(
+            "Wrote the robot's config into config.properties:\n  arm.power: 0.7 -> 0.8\n  [beta] follower.frictionPower = 0.11 (new)" in result.output,
+            result.output,
+        )
+        assertEquals(robot.robotConfig, config.readText())
+        assertEquals(listOf("GET /bear/config.properties"), robot.requests)
+
+        assertTrue("config.properties is the robot's config already" in run("pullConfig").output)
+    }
+
+    @Test
+    fun pullingKeepsWindowsLineEndings() {
+        config.writeText("arm.power = 0.7\r\nclaw.open = 25°\r\n")
+        robot.robotConfig = "arm.power = 0.7\nclaw.open = 25°\n"
+        assertTrue("is the robot's config already" in run("pullConfig").output)
+        robot.robotConfig = "arm.power = 0.9\nclaw.open = 25°\n"
+        run("pullConfig")
+        assertEquals("arm.power = 0.9\r\nclaw.open = 25°\r\n", config.readText())
+    }
+
+    @Test
+    fun changesListSettingsOnly() {
+        assertEquals(
+            listOf("b: 2 -> 3", "c removed (was 4)", "[x] a = 1 (new)"),
+            PullConfig.changes("a = 1\nb = 2\nc = 4\n", "# a comment\na=1\nb = 3\n[x]\na = 1\n"),
+        )
+        assertEquals(emptyList(), PullConfig.changes("a = 1\n", "# now with a comment\na: 1\n"))
+    }
+
+    @Test
     fun listsTheCommandsOffered() {
         val result = run("robotCommand")
         assertTrue("Commands offered now:\n  forward 60 cm\n  turn" in result.output, result.output)
@@ -197,7 +235,7 @@ class RobotTasksTest {
     @Test
     fun theTasksAreGroupedForAndroidStudio() {
         val result = run("tasks", "--group=robot")
-        for (task in listOf("sendConfig", "downloadMatchLogs", "robotCommand")) {
+        for (task in listOf("sendConfig", "pullConfig", "downloadMatchLogs", "robotCommand")) {
             assertTrue(task in result.output, result.output)
         }
     }
