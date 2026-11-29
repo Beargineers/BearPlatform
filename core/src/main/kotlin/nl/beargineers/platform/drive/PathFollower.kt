@@ -130,7 +130,10 @@ class PathFollower(
         }
         tuning(
             "test moves",
-            needs = { "${tuningSettings.moveDistance.inCm.roundToInt()} cm clear ahead and to the right" },
+            needs = {
+                "${tuningSettings.moveDistance.inCm.roundToInt()} cm and the robot's own size clear ahead and to the right, " +
+                    "the corner too: the diagonal goes there"
+            },
             settings = listOf(tuningSetting("tuning.moveDistance", "30cm", "60cm", "90cm", "120cm")),
         ) {
             TestMoves(this@PathFollower, localizer, tuningSettings.moveDistance).run(this)
