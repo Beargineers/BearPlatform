@@ -210,11 +210,12 @@ private fun parsePose(text: String): Pose {
     return Pose(parseDistance(parts[0]), parseDistance(parts[1]), parseAngle(parts[2]))
 }
 
-private fun formatNumber(value: Double): String = when {
-    !value.isFinite() -> value.toString()
-    value == Math.rint(value) && kotlin.math.abs(value) < 1e15 -> value.toLong().toString()
-    // Plain digits: 0.00036 rather than 3.6E-4
-    else -> java.math.BigDecimal(value.toString()).toPlainString()
+private fun formatNumber(value: Double): String {
+    if (!value.isFinite()) return value.toString()
+    // Twelve digits: what converting units leaves over, like 333.00000000000006 from degrees to radians and back, goes.
+    // Plain digits: 0.00036 rather than 3.6E-4.
+    val rounded = java.math.BigDecimal(value).round(java.math.MathContext(12)).stripTrailingZeros()
+    return if (rounded.scale() <= 0) rounded.toBigInteger().toString() else rounded.toPlainString()
 }
 
 private fun formatDistance(distance: Distance) = formatNumber(distance.inCm) + "cm"

@@ -83,6 +83,15 @@ class ConfigTypeTest {
     }
 
     @Test
+    fun numbersAreWrittenBackAsTyped() {
+        // Degrees go through radians and back, which leaves digits over, like 1811.0000000000002: they aren't written
+        val turning = Config.typeOf(AngularVelocity::class)
+        for (n in 1..3000) assertEquals("${n}deg/s", turning.format(turning.parse("$n")))
+        assertEquals("0.1deg/s", turning.format(turning.parse("0.1")))
+        assertEquals("0.00036deg/s", turning.format(turning.parse("0.00036")))
+    }
+
+    @Test
     fun durationsNeedUnits() {
         assertEquals(300.milliseconds, parse(Duration::class, "300ms"))
         assertEquals(1.5.seconds, parse(Duration::class, "1.5s"))
