@@ -134,4 +134,15 @@ class MecanumDriveTest {
         tick()
         assertTrue("Checking wheel: leftFront: should push the robot forward" in telemetry.finishLoop()!!)
     }
+
+    @Test
+    fun checkingTheWheelsIsATuning() {
+        val session = nl.beargineers.platform.tuning.TuningSession(robot)
+        val check = session.find("drive: check wheels")!!
+        var result: nl.beargineers.platform.tuning.TuningResult? = null
+        host.runner.start { result = session.run(check) }
+        tick(450)
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FINISHED, result!!.outcome)
+        assertEquals(listOf(0.0, 0.0, 0.0, 0.0), powers())
+    }
 }

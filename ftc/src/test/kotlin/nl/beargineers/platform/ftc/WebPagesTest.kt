@@ -5,8 +5,13 @@ import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
 import fi.iki.elonen.NanoHTTPD.Response
 import fi.iki.elonen.NanoHTTPD.Response.Status
+import nl.beargineers.platform.component.Component
+import nl.beargineers.platform.component.Robot
+import nl.beargineers.platform.component.RobotHost
 import nl.beargineers.platform.component.RobotRunner
 import nl.beargineers.platform.config.Config
+import nl.beargineers.platform.config.ConfigText
+import nl.beargineers.platform.tuning.TuningSession
 import nl.beargineers.platform.config.config
 import nl.beargineers.platform.units.cm
 import org.firstinspires.ftc.robotcore.internal.webserver.WebHandler
@@ -21,6 +26,21 @@ import kotlin.time.TestTimeSource
 
 private class Lift {
     val height by config(10.cm)
+}
+
+private class TunedArm(parent: Component) : Component(parent, "arm") {
+    val reach by config(10.cm)
+
+    init {
+        tuning("measure") {
+            measured("reach", "20 cm")
+            suggest("arm.reach", 20.cm)
+        }
+    }
+}
+
+private class ArmRobot(host: RobotHost) : Robot(host) {
+    val arm = TunedArm(this)
 }
 
 class WebPagesTest {
@@ -109,6 +129,49 @@ class WebPagesTest {
         } finally {
             LiveTelemetry.running = false
         }
+    }
+
+    @Test
+    fun tuningResultsShowAndApplyFromTheWeb() {
+        val runner = RobotRunner(TestTimeSource())
+        val robot = ArmRobot(runner)
+        runner.init()
+        val session = TuningSession(robot) { values -> config.edit(ConfigText.withValues(config.text, values)) }
+        LiveTelemetry.publish(runner.telemetry, runner.commands)
+        try {
+            assertEquals(Status.NOT_FOUND, request(GraphsPage.APPLY_PATH, Method.POST, mapOf("name" to "arm: measure")).status)
+            LiveTelemetry.tunings = session
+            LiveTelemetry.running = true
+            runner.start { session.run(session.find("arm: measure")!!) }
+            repeat(2) { runner.tick() }
+
+            val data = request(GraphsPage.DATA_PATH).text()
+            val expected = """"tuning":{"running":null,"results":[{"title":"arm: measure","outcome":"finished",""" +
+                """"summary":"finished","measurements":[["reach","20 cm"]],""" +
+                """"suggestions":[{"key":"arm.reach","value":"20cm","current":"10cm"}],"applied":false}]}"""
+            assertTrue(expected in data, data)
+
+            assertEquals(Status.METHOD_NOT_ALLOWED, request(GraphsPage.APPLY_PATH, parameters = mapOf("name" to "arm: measure")).status)
+            assertEquals(Status.NOT_FOUND, request(GraphsPage.APPLY_PATH, Method.POST, mapOf("name" to "arm: fly")).status)
+            val applied = request(GraphsPage.APPLY_PATH, Method.POST, mapOf("name" to "arm: measure"))
+            assertEquals(Status.OK, applied.status)
+            assertTrue(""""applied":true""" in applied.text())
+            assertEquals(20.cm, robot.arm.reach)
+            assertEquals("Lift.height = 12\narm.reach = 20cm", config.text)
+            assertTrue(config.isEdited, "kept on the robot")
+            assertTrue("Tuning 'arm: measure' applied from the web" in log, "$log")
+        } finally {
+            LiveTelemetry.running = false
+            LiveTelemetry.tunings = null
+        }
+    }
+
+    @Test
+    fun aNewOpModeHasNoTunings() {
+        val runner = RobotRunner(TestTimeSource())
+        LiveTelemetry.tunings = TuningSession(ArmRobot(runner))
+        LiveTelemetry.publish(runner.telemetry, runner.commands)
+        assertEquals(null, LiveTelemetry.tunings)
     }
 
     @Test

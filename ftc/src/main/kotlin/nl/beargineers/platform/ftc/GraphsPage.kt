@@ -2,6 +2,7 @@ package nl.beargineers.platform.ftc
 
 import nl.beargineers.platform.input.RemoteCommands
 import nl.beargineers.platform.telemetry.RobotTelemetry
+import nl.beargineers.platform.tuning.TuningSession
 import kotlin.time.DurationUnit
 
 /** The telemetry of the opmode running now, or of the last one, for the graphs page */
@@ -23,9 +24,14 @@ internal object LiveTelemetry {
     var commands: RemoteCommands? = null
         private set
 
+    /** The tunings of the `Tune` opmode, while it runs */
+    @Volatile
+    var tunings: TuningSession? = null
+
     fun publish(telemetry: RobotTelemetry, commands: RemoteCommands) {
         current = telemetry
         this.commands = commands
+        tunings = null
         run++
     }
 }
@@ -38,10 +44,11 @@ internal object GraphsPage {
     const val PATH = "/bear/graphs"
     const val DATA_PATH = "/bear/graphs/data"
     const val COMMAND_PATH = "/bear/command"
+    const val APPLY_PATH = "/bear/tuning/apply"
 
     /**
      * What the page polls for: samples after [since], the Driver Station lines, the commands offered, the current
-     * time in seconds, and which opmode run it all belongs to.
+     * time in seconds, and which opmode run it all belongs to. In the `Tune` opmode, also the [tunings]' results.
      */
     fun data(
         telemetry: RobotTelemetry?,
@@ -49,6 +56,7 @@ internal object GraphsPage {
         running: Boolean,
         since: Long,
         commands: List<RemoteCommands.Status> = emptyList(),
+        tunings: TuningSession? = null,
     ): String {
         val samples = telemetry?.samplesSince(since)
         val time = if (running) telemetry?.now?.toDouble(DurationUnit.SECONDS) else samples?.lastTime
@@ -63,7 +71,9 @@ internal object GraphsPage {
             commands.joinTo(this, ",") {
                 "{\"name\":${json(it.name)},\"started\":${it.started},\"finished\":${it.finished}}"
             }
-            append("],\"series\":{")
+            append("]")
+            if (tunings != null) append(",\"tuning\":").append(tuningJson(tunings))
+            append(",\"series\":{")
             samples?.series.orEmpty().entries.joinTo(this, ",") { (name, points) ->
                 json(name) + ":[" + points.joinToString(",") { "[${rounded(it.time)},${it.value}]" } + "]"
             }
@@ -85,6 +95,11 @@ internal object GraphsPage {
         |.chart-head .value { font-family: ui-monospace, Menlo, monospace; }
         |canvas { display: block; width: 100%; height: 110px; border: 1px solid var(--line); border-radius: 6px; }
         |#lines { font: 13px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; margin: 0; }
+        |.result { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+        |.result h3 { margin: 0 0 6px; font-size: 14px; }
+        |.result table { border-collapse: collapse; font-size: 13px; }
+        |.result td { padding: 1px 12px 1px 0; vertical-align: top; }
+        |.result .settings { font: 13px/1.5 ui-monospace, Menlo, monospace; margin: 6px 0; white-space: pre-wrap; }
         |</style>
         |</head>
         |<body>
@@ -96,6 +111,7 @@ internal object GraphsPage {
         |  <span id="status" class="muted"></span>
         |</div>
         |<div id="commands" class="row"></div>
+        |<div id="tuning"></div>
         |<div id="charts"></div>
         |<h2>Driver Station</h2>
         |<pre id="lines"></pre>
@@ -107,6 +123,27 @@ internal object GraphsPage {
     """.trimMargin()
 
     private fun rounded(seconds: Double) = Math.round(seconds * 1000) / 1000.0
+
+    /** The running tuning, and the latest results of each, the newest first */
+    fun tuningJson(session: TuningSession): String = buildString {
+        append("{\"running\":").append(session.running?.let { json(it.title) } ?: "null")
+        append(",\"results\":[")
+        session.results.joinTo(this, ",") { result ->
+            buildString {
+                append("{\"title\":").append(json(result.tuning.title))
+                append(",\"outcome\":").append(json(result.outcome.text))
+                append(",\"summary\":").append(json(result.summary))
+                append(",\"measurements\":[")
+                result.measurements.joinTo(this, ",") { "[${json(it.label)},${it.value?.let(::json) ?: "null"}]" }
+                append("],\"suggestions\":[")
+                result.suggestions.joinTo(this, ",") {
+                    "{\"key\":${json(it.key)},\"value\":${json(it.value)},\"current\":${it.current?.let(::json) ?: "null"}}"
+                }
+                append("],\"applied\":").append(result.applied).append('}')
+            }
+        }
+        append("]}")
+    }
 
     fun json(text: String): String = buildString {
         append('"')
@@ -131,7 +168,9 @@ internal object GraphsPage {
         const pauseEl = document.getElementById('pause');
         const windowEl = document.getElementById('window');
         const commandsEl = document.getElementById('commands');
+        const tuningEl = document.getElementById('tuning');
         let commandNames = '';
+        let tuningShown = '';
         const charts = new Map();
         const HINT = 'Values show up here as code records them with graph("name", value).';
         let since = 0, run = null, now = 0, paused = false;
@@ -231,6 +270,51 @@ internal object GraphsPage {
           });
         }
 
+        // Results of the Tune opmode's tunings: what each measured, and what it suggests, with a button to apply it
+        function showTuning(tuning) {
+          const shown = JSON.stringify(tuning || null);
+          if (shown === tuningShown) return;
+          tuningShown = shown;
+          tuningEl.textContent = '';
+          if (!tuning) return;
+          if (tuning.running) {
+            const p = document.createElement('p');
+            p.textContent = 'Running ' + tuning.running + '…';
+            tuningEl.append(p);
+          }
+          for (const r of tuning.results) {
+            const box = document.createElement('div');
+            box.className = 'result';
+            const title = document.createElement('h3');
+            title.textContent = r.title + ': ' + r.summary;
+            box.append(title);
+            const table = document.createElement('table');
+            for (const [label, value] of r.measurements) {
+              const row = table.insertRow();
+              row.insertCell().textContent = label;
+              row.insertCell().textContent = value === null ? '' : value;
+            }
+            box.append(table);
+            if (r.suggestions.length > 0) {
+              const settings = document.createElement('div');
+              settings.className = 'settings';
+              settings.textContent = r.suggestions
+                .map(s => s.key + ' = ' + s.value + (s.current === null ? '' : '   (now ' + s.current + ')'))
+                .join('\n');
+              const apply = document.createElement('button');
+              apply.type = 'button';
+              apply.textContent = r.applied ? 'Applied' : 'Apply';
+              apply.disabled = r.applied;
+              apply.onclick = async () => {
+                const response = await fetch('$APPLY_PATH?name=' + encodeURIComponent(r.title), { method: 'POST' });
+                if (!response.ok) alert(await response.text());
+              };
+              box.append(settings, apply);
+            }
+            tuningEl.append(box);
+          }
+        }
+
         async function poll() {
           try {
             const response = await fetch('$DATA_PATH?since=' + since, { cache: 'no-store' });
@@ -249,6 +333,7 @@ internal object GraphsPage {
             now = data.time;
             linesEl.textContent = data.lines.join('\n');
             showCommands(data.running ? data.commands : []);
+            showTuning(data.running ? data.tuning : null);
             statusEl.textContent = data.running ? '' :
               data.run === 0 ? 'No opmode has run yet' : 'No opmode running, showing the last one';
           } catch (e) {

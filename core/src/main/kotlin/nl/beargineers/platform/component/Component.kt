@@ -5,6 +5,9 @@ import nl.beargineers.platform.config.ConfigScope
 import nl.beargineers.platform.runtime.ExclusiveResource
 import nl.beargineers.platform.runtime.LoopRuntime
 import nl.beargineers.platform.telemetry.RobotTelemetry
+import nl.beargineers.platform.tuning.Tuning
+import nl.beargineers.platform.tuning.TuningRun
+import nl.beargineers.platform.tuning.TuningSetting
 
 /**
  * A part of the robot: a subsystem like the intake, or a piece of one like the shooter's latch.
@@ -32,6 +35,7 @@ abstract class Component : ConfigScope {
     final override val configScope: String
 
     private val parts = mutableListOf<Component>()
+    private val offered = mutableListOf<Tuning>()
     private var initialized = false
     private val resource by lazy { ExclusiveResource(configScope) }
 
@@ -117,6 +121,40 @@ abstract class Component : ConfigScope {
 
     /** Stops the action in control of this component, if any */
     fun cancelAction() = resource.cancel()
+
+    /** The tunings this component offers: see [tuning] */
+    val tunings: List<Tuning> get() = offered.toList()
+
+    /**
+     * Offers a tuning called [name]: a procedure that measures this component on the real robot and suggests settings,
+     * like driving a few meters to see how fast the robot goes. The `Tune` opmode lists every tuning of the robot's
+     * parts on the Driver Station, and offers them on the graphs page and to scripts. Offer them in the constructor:
+     * ```
+     * init {
+     *     tuning("find gains", needs = { "the wheel free to spin" }) {
+     *         ...
+     *         measured("holds", "3010 rpm at power 0.52")
+     *         suggest("$configScope.hubVelocityGains", PidfGains(p = 300.0, f = 31.0))
+     *     }
+     * }
+     * ```
+     * [run] takes over what it drives, shows its progress with [show] and [graph], and reports with
+     * [TuningRun.measured] and [TuningRun.suggest]. [needs] says what it needs before it starts, like room to drive, and
+     * [settings] are config settings it uses, which the Driver Station offers to change: see [tuningSetting].
+     */
+    protected fun tuning(
+        name: String,
+        needs: () -> String? = { null },
+        settings: List<TuningSetting> = emptyList(),
+        run: suspend TuningRun.() -> Unit,
+    ): Tuning {
+        check(offered.none { it.name == name }) { "${path.ifEmpty { this.name }} already offers a tuning called '$name'" }
+        return Tuning(this, name, needs, settings, run).also { offered += it }
+    }
+
+    /** A setting of this component for a [tuning], by its [name] in the component's scope, with [choices] to pick from */
+    protected fun tuningSetting(name: String, vararg choices: String): TuningSetting =
+        TuningSetting("$configScope.$name", choices.toList())
 
     override fun toString(): String = "${javaClass.simpleName} ${path.ifEmpty { name }}"
 

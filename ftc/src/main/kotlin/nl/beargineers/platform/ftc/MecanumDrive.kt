@@ -52,6 +52,13 @@ class MecanumDrive(
 
     private val wheels = listOf(leftFront, rightFront, leftBack, rightBack)
 
+    init {
+        tuning("check wheels", needs = { "room to creep forward, or the wheels off the floor" }) {
+            checkWheels()
+            note("Each wheel turned for a second, in the order shown: each should have pushed the robot forward")
+        }
+    }
+
     override fun drive(forward: Double, right: Double, turn: Double) {
         val compensation = nominalVoltage?.let { nominal -> (robot.host as? FtcHost)?.batteryVoltage?.let { nominal / it } } ?: 1.0
         val powers = MecanumPowers.of(forward * compensation, right * strafeScale * compensation, turn * compensation)

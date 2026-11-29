@@ -104,7 +104,13 @@ class Motor(
     internal var ownerGains: (() -> PidfGains?)? = null
     internal var ownerGainsKey: String? = null
 
-    private val gains: PidfGains? get() = hubVelocityGains ?: ownerGains?.invoke()
+    /** Gains a tuning is trying out, going before all others while it does */
+    internal var trialGains: PidfGains? = null
+
+    private val gains: PidfGains? get() = trialGains ?: hubVelocityGains ?: ownerGains?.invoke()
+
+    /** The gains the hub's speed control gets: tried by a tuning, set in config, or none */
+    internal val effectiveGains: PidfGains? get() = gains
 
     /**
      * A new [targetVelocity] is sent to the hub only once it differs from the target the hub has by at least this share
@@ -313,6 +319,9 @@ class Motor(
     }
 
     private fun outputTurns(ticks: Double): Double = ticks / ticksPerOutputTurn()
+
+    /** Encoder ticks per second of the motor at [speed] of the output, as the hub's speed control counts them */
+    internal fun ticksPerSecondAt(speed: AngularVelocity): Double = speed.inRpm / 60.0 * ticksPerOutputTurn()
 
     private fun ticksPerOutputTurn(): Double {
         val ticksPerTurn = ticksPerTurn?.takeIf { it > 0 } ?: error(

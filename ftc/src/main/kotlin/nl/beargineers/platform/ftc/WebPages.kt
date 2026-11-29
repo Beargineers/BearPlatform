@@ -27,6 +27,7 @@ import java.util.zip.ZipOutputStream
  * - `/bear/graphs` draws live graphs of what code records with `graph(...)`, shows the Driver Station lines, and has
  *   buttons for the commands the opmode offers; `/bear/graphs/data` is the same as JSON.
  * - `/bear/command?name=...` (POST) starts a command the opmode offers, for scripts.
+ * - `/bear/tuning/apply?name=...` (POST) sets what a tuning of the `Tune` opmode suggests, like its page's button.
  * - `/bear/matchLogs` downloads the SDK's match logs as a zip, and deletes them from the robot.
  */
 object WebPages {
@@ -47,13 +48,37 @@ object WebPages {
         manager.register(GraphsPage.PATH) { html(Status.OK, GraphsPage.html()) }
         manager.register(GraphsPage.DATA_PATH) { session -> graphsData(session) }
         manager.register(GraphsPage.COMMAND_PATH) { session -> startCommand(session, log) }
+        manager.register(GraphsPage.APPLY_PATH) { session -> applyTuning(session, log) }
     }
 
     private fun graphsData(session: IHTTPSession): Response {
         val since = session.parameters["since"]?.firstOrNull()?.toLongOrNull() ?: 0L
         val commands = LiveTelemetry.commands?.offered.orEmpty()
-        val data = GraphsPage.data(LiveTelemetry.current, LiveTelemetry.run, LiveTelemetry.running, since, commands)
+        val data = GraphsPage.data(LiveTelemetry.current, LiveTelemetry.run, LiveTelemetry.running, since, commands, LiveTelemetry.tunings)
         return json(Status.OK, data)
+    }
+
+    private fun applyTuning(session: IHTTPSession, log: (String) -> Unit): Response {
+        if (session.method != NanoHTTPD.Method.POST) {
+            return text(Status.METHOD_NOT_ALLOWED, "Apply a tuning's suggestions with POST ${GraphsPage.APPLY_PATH}?name=...\n")
+        }
+        val name = session.parameters["name"]?.firstOrNull()
+            ?: return text(Status.BAD_REQUEST, "Which tuning? Add name=..., like name=follower: characterize forward\n")
+        val tunings = LiveTelemetry.tunings?.takeIf { LiveTelemetry.running }
+            ?: return text(Status.NOT_FOUND, "The Tune opmode isn't running\n")
+        val tuning = tunings.find(name) ?: return text(Status.NOT_FOUND, "No tuning '$name'\n")
+        return try {
+            val result = tunings.apply(tuning)
+            log("Tuning '$name' applied from the web")
+            json(Status.OK, GraphsPage.tuningJson(tunings).let { "{\"applied\":${result.suggestions.size},\"tuning\":$it}" })
+        } catch (e: ConfigException) {
+            text(Status.BAD_REQUEST, "The config rejected it:\n" + e.problems.joinToString("\n", postfix = "\n"))
+        } catch (e: IllegalStateException) {
+            text(Status.CONFLICT, "${e.message}\n")
+        } catch (e: Exception) {
+            log("Tuning '$name' couldn't be applied: ${e.stackTraceToString()}")
+            text(Status.INTERNAL_ERROR, "Not applied: $e\n")
+        }
     }
 
     private fun startCommand(session: IHTTPSession, log: (String) -> Unit): Response {

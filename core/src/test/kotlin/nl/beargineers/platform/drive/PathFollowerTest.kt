@@ -36,7 +36,10 @@ private class SimLocalizer(parent: Component) : Localizer(parent) {
 /**
  * A simple robot: its speeds head for 150 cm/s and 360°/s at full power, catching up over about 80 ms, as a robot's
  * mass makes it. With [friction], that much of each power goes into friction, like a real robot that doesn't move on
- * small powers.
+ * small powers. [strafeSpeed] slows it sideways, as mecanum wheels slip. With [veer], driving forward also turns it, by
+ * that many °/s for each cm/s, as a robot with one side stronger does, and with [stopVeer] when it slows down with no
+ * power forward, as one braking harder on one side does. It can't go into [obstacle]. With [speedNoise], the speed it
+ * reports jumps by up to that many cm/s, as a real localizer's does.
  */
 private class SimDrive(parent: Component, private val localizer: SimLocalizer) : OmniDrivetrain(parent, "drive") {
     var forward = 0.0
@@ -44,6 +47,22 @@ private class SimDrive(parent: Component, private val localizer: SimLocalizer) :
     var turn = 0.0
     var stuck = false
     var friction = 0.0
+    var strafeSpeed = 1.0
+    var veer = 0.0
+    var stopVeer = 0.0
+    var speedNoise = 0.0
+
+    /** Power that gravity adds forward, on a floor sloping down ahead */
+    var slope = 0.0
+    private val random = kotlin.random.Random(7)
+    var obstacle: (Pose) -> Boolean = { false }
+
+    /** How far forward and back of the start it went, in cm along x */
+    var furthestX = 0.0
+    var furthestBackX = 0.0
+
+    /** How far it went from the x axis, in cm */
+    var furthestY = 0.0
 
     // Speeds relative to the robot, cm/s and degrees/s, and when they last moved the robot
     private var lastUpdate: Duration? = null
@@ -55,11 +74,15 @@ private class SimDrive(parent: Component, private val localizer: SimLocalizer) :
     val commands = mutableListOf<Pair<Pose, List<Double>>>()
 
     override fun drive(forward: Double, right: Double, turn: Double) {
-        this.forward = forward
-        this.right = right
-        this.turn = turn
+        // As a mecanum drive does, when a wheel would need more than full power
+        val scale = maxOf(1.0, abs(forward) + abs(right) + abs(turn))
+        this.forward = forward / scale
+        this.right = right / scale
+        this.turn = turn / scale
         commands += localizer.pose to listOf(forward, right, turn)
     }
+
+    private fun veering() = (if (forward == 0.0) stopVeer else veer) * forwardSpeed
 
     override fun update() {
         if (stuck) {
@@ -70,23 +93,40 @@ private class SimDrive(parent: Component, private val localizer: SimLocalizer) :
         val now = runtime.elapsed
         val seconds = lastUpdate?.let { (now - it).inWholeMicroseconds / 1e6 } ?: (LOOP.inWholeMilliseconds / 1000.0)
         lastUpdate = now
-        // Friction takes its share of the forward and sideways power together, and of turning
-        val translation = hypot(forward, right)
+        // Friction takes its share of the forward and sideways power together, and of turning; a slope adds its own
+        val pushed = forward + slope
+        val translation = hypot(pushed, right)
         val moving = if (translation > friction) (translation - friction) / translation else 0.0
         val turning = sign(turn) * maxOf(0.0, abs(turn) - friction)
         val catchUp = minOf(1.0, seconds / 0.08)
-        forwardSpeed += (forward * moving * 150 - forwardSpeed) * catchUp
-        rightSpeed += (right * moving * 150 - rightSpeed) * catchUp
+        forwardSpeed += (pushed * moving * 150 - forwardSpeed) * catchUp
+        rightSpeed += (right * moving * 150 * strafeSpeed - rightSpeed) * catchUp
         turnSpeed += (turning * 360 - turnSpeed) * catchUp
         val before = localizer.pose
-        localizer.pose = before + RobotOffset(
+        val next = before + RobotOffset(
             forward = (forwardSpeed * seconds).cm,
             right = (rightSpeed * seconds).cm,
-            turn = (turnSpeed * seconds).degrees,
+            turn = ((turnSpeed + veering()) * seconds).degrees,
         )
+        if (obstacle(next)) {
+            forwardSpeed = 0.0
+            rightSpeed = 0.0
+            turnSpeed = 0.0
+            localizer.velocity = PoseVelocity.ZERO
+            return
+        }
+        localizer.pose = next
+        furthestX = maxOf(furthestX, localizer.pose.x.inCm)
+        furthestBackX = minOf(furthestBackX, localizer.pose.x.inCm)
+        furthestY = maxOf(furthestY, abs(localizer.pose.y.inCm))
         val moved = localizer.pose.point - before.point
         val step = (seconds * 1e6).toLong().microseconds
-        localizer.velocity = PoseVelocity(moved.x / step, moved.y / step, turnSpeed.degrees.perSecond)
+        val noise = { (random.nextDouble() * 2 - 1) * speedNoise }
+        localizer.velocity = PoseVelocity(
+            moved.x / step + noise().cm.perSecond,
+            moved.y / step + noise().cm.perSecond,
+            (turnSpeed + veering()).degrees.perSecond,
+        )
     }
 }
 
@@ -119,8 +159,8 @@ class PathFollowerTest {
         var result: Result<T>? = null
         val start = time.markNow()
         runner.start { result = runCatching { action() } }
-        repeat(3000) { if (result == null) tick() }
-        return (result ?: error("still driving after 30 s")).getOrThrow() to start.elapsedNow()
+        repeat(9000) { if (result == null) tick() }
+        return (result ?: error("still driving after 90 s")).getOrThrow() to start.elapsedNow()
     }
 
     private fun stopped() = drive.forward == 0.0 && drive.right == 0.0 && drive.turn == 0.0
@@ -279,5 +319,192 @@ class PathFollowerTest {
         val (reached, _) = run { robot.follower.drivePath(listOf(Waypoint(Pose(100.cm, 0.cm, 0.degrees))), stopAtEnd = false) }
         assertTrue(reached)
         assertTrue(drive.forward > 0.0, "still driving at the end")
+    }
+
+    // Tunings
+
+    private val session by lazy { nl.beargineers.platform.tuning.TuningSession(robot) }
+
+    private fun tune(title: String): nl.beargineers.platform.tuning.TuningResult {
+        val tuning = session.find(title) ?: error("no tuning $title among ${session.tunings}")
+        return run { session.run(tuning) }.first
+    }
+
+    private fun measurement(result: nl.beargineers.platform.tuning.TuningResult, label: String): String =
+        result.measurements.firstOrNull { it.label == label }?.value ?: error("no $label in ${result.measurements}")
+
+    /** The first number in [text] */
+    private fun number(text: String): Double = Regex("-?[0-9]+(\\.[0-9]+)?").find(text)!!.value.toDouble()
+
+    @Test
+    fun theFollowerOffersCharacterizationAndTestMoves() {
+        assertEquals(
+            listOf("follower: characterize forward", "follower: characterize strafe", "follower: characterize turn", "follower: test moves"),
+            session.tunings.map { it.title },
+        )
+        assertEquals("200 cm clear ahead and 30 cm behind", session.find("follower: characterize forward")!!.needs)
+        assertEquals("200 cm clear to the right and 30 cm to the left", session.find("follower: characterize strafe")!!.needs)
+    }
+
+    @Test
+    fun characterizingForwardMeasuresFrictionSpeedAndAcceleration() {
+        drive.friction = 0.07
+        val result = tune("follower: characterize forward")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FINISHED, result.outcome, result.summary)
+        // The sim's speed is (power - friction) * 150 cm/s, so it starts moving just above 0.07
+        val suggested = result.suggestions.single()
+        assertEquals("follower.frictionPower", suggested.key)
+        assertEquals(0.08, suggested.value.toDouble(), 0.021, "$result")
+        assertEquals(150.0, number(measurement(result, "speed per power")), 6.0, "${result.measurements}")
+        assertEquals(140.0, number(measurement(result, "top speed")), 6.0, "${result.measurements}")
+        assertTrue(number(measurement(result, "acceleration")) > 500, "${result.measurements}")
+        assertTrue("forward" in measurement(result, "friction power") && "back" in measurement(result, "friction power"))
+        // Within the room, and back about where it started
+        assertTrue(drive.furthestX <= 200.0, "went to ${drive.furthestX} cm")
+        assertTrue(drive.furthestBackX >= -30.0, "went back to ${drive.furthestBackX} cm")
+        assertTrue(abs(robot.localizer.pose.x.inCm) < 25, "ended at ${robot.localizer.pose}")
+        assertTrue(stopped())
+    }
+
+    @Test
+    fun strafingIsMeasuredOnItsOwn() {
+        drive.friction = 0.07
+        drive.strafeSpeed = 0.7
+        val result = tune("follower: characterize strafe")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FINISHED, result.outcome, result.summary)
+        assertEquals("follower.frictionStrafePower", result.suggestions.single().key)
+        assertEquals(105.0, number(measurement(result, "speed per power")), 6.0, "${result.measurements}")
+    }
+
+    @Test
+    fun characterizingTurningMeasuresInDegrees() {
+        drive.friction = 0.07
+        val result = tune("follower: characterize turn")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FINISHED, result.outcome, result.summary)
+        assertEquals("follower.frictionTurnPower", result.suggestions.single().key)
+        assertEquals(360.0, number(measurement(result, "speed per power")), 15.0, "${result.measurements}")
+        assertTrue("°/s" in measurement(result, "top speed"), measurement(result, "top speed"))
+        assertTrue(abs(robot.localizer.pose.heading.inDegrees) <= 2.5, "ends facing where it started: ${robot.localizer.pose}")
+        assertTrue(stopped())
+    }
+
+    @Test
+    fun characterizationStaysInTheRoomItHas() {
+        Config.load("follower.tuning.room = 60cm")
+        val result = tune("follower: characterize forward")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FINISHED, result.outcome, result.summary)
+        assertTrue(drive.furthestX <= 60.0, "went to ${drive.furthestX} cm")
+        assertTrue("the room ran out before it held a speed" in measurement(result, "top speed"), measurement(result, "top speed"))
+    }
+
+    @Test
+    fun aRobotThatVeersIsHeldOnItsLine() {
+        drive.friction = 0.07
+        // At full power it would turn 7° a second, and end up far off to the side
+        drive.veer = -0.05
+        val result = tune("follower: characterize forward")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FINISHED, result.outcome, result.summary)
+        assertTrue(drive.furthestY < 5.0, "went ${drive.furthestY} cm off its line")
+        assertEquals(150.0, number(measurement(result, "speed per power")), 8.0, "${result.measurements}")
+        val holding = measurement(result, "holding its line")
+        assertTrue(Regex("correcting with up to [0-9.]+ power sideways and 0\\.(0[1-9]|[1-9][0-9]) turning").containsMatchIn(holding), holding)
+    }
+
+    @Test
+    fun aRobotThatSwingsRoundWhenItBrakesStartsEachStepStraight() {
+        drive.friction = 0.07
+        // From full speed it swings round 11° as it stops
+        drive.stopVeer = 1.0
+        val result = tune("follower: characterize forward")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FINISHED, result.outcome, result.summary)
+        val starts = drive.commands.zipWithNext().filter { (before, now) -> abs(before.second[0]) < 0.29 && abs(now.second[0]) >= 0.29 }
+        assertEquals(6, starts.size, "a step at 0.3, 0.6 and 1.0 each way")
+        for ((_, now) in starts) {
+            assertTrue(abs(now.first.heading.inDegrees) <= 2.0, "a step started at ${now.first}")
+        }
+        assertTrue(drive.furthestY < 8.0, "went ${drive.furthestY} cm off its line")
+        assertEquals(150.0, number(measurement(result, "speed per power")), 8.0, "${result.measurements}")
+    }
+
+    @Test
+    fun aJumpySpeedStillHolds() {
+        drive.friction = 0.07
+        // As Beta's Pinpoint: ±3 cm/s around 38 cm/s
+        drive.speedNoise = 3.0
+        val result = tune("follower: characterize forward")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FINISHED, result.outcome, result.summary)
+        assertFalse("≥" in measurement(result, "speeds forward"), measurement(result, "speeds forward"))
+        assertEquals(150.0, number(measurement(result, "speed per power")), 8.0, "${result.measurements}")
+        assertEquals(0.08, result.suggestions.single().value.toDouble(), 0.021, "$result")
+    }
+
+    @Test
+    fun aSlopeShowsAsFrictionThatDiffersByDirection() {
+        drive.friction = 0.07
+        // Downhill forward: the robot starts moving forward at less power than back
+        drive.slope = 0.03
+        val result = tune("follower: characterize forward")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FINISHED, result.outcome, result.summary)
+        assertTrue(result.measurements.any { "starts moving more easily forward" in it.label }, "${result.measurements}")
+        assertEquals(0.08, result.suggestions.single().value.toDouble(), 0.021, "$result")
+    }
+
+    @Test
+    fun hittingSomethingStopsTheCharacterization() {
+        drive.friction = 0.07
+        drive.obstacle = { it.x > 30.cm }
+        val result = tune("follower: characterize forward")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FAILED, result.outcome, result.summary)
+        val stoppedAt = Regex("slowed from [0-9]+ to 0 cm/s with the power on, (29|30) cm ahead and 0 cm to the right of where it started: did it hit something\\?")
+        assertTrue(stoppedAt.containsMatchIn(result.summary), result.summary)
+        assertTrue(stopped())
+    }
+
+    @Test
+    fun startingAgainstSomethingStopsToo() {
+        drive.friction = 0.07
+        // It finds the friction power, then pushes against something
+        drive.obstacle = { drive.forward > 0.25 }
+        val result = tune("follower: characterize forward")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FAILED, result.outcome, result.summary)
+        assertTrue("didn't move forward at power 0.3" in result.summary, result.summary)
+        assertTrue(stopped())
+    }
+
+    @Test
+    fun aRobotThatDoesntMoveSaysSo() {
+        drive.stuck = true
+        val result = tune("follower: characterize forward")
+        assertEquals("didn't move forward, didn't move back", measurement(result, "friction power"))
+        assertTrue(result.suggestions.isEmpty())
+        assertTrue(result.measurements.any { "is the localizer on" in it.label })
+    }
+
+    @Test
+    fun aTestMoveThatStallsStopsThemAll() {
+        drive.obstacle = { it.x > 30.cm }
+        val result = tune("follower: test moves")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FAILED, result.outcome, result.summary)
+        assertTrue("stalled on the way forward 60 cm" in result.summary && "did it hit something?" in result.summary, result.summary)
+        assertEquals(listOf("forward 60 cm"), result.measurements.map { it.label })
+        assertTrue(robot.localizer.pose.x.inCm > 25, "stays where it stalled: ${robot.localizer.pose}")
+        assertTrue(stopped())
+    }
+
+    @Test
+    fun testMovesSayHowEachWent() {
+        val result = tune("follower: test moves")
+        assertEquals(nl.beargineers.platform.tuning.TuningOutcome.FINISHED, result.outcome, result.summary)
+        assertEquals(
+            listOf("forward 60 cm", "  back", "right 60 cm", "  back", "quarter turn", "  back", "diagonal", "  back"),
+            result.measurements.map { it.label },
+        )
+        for (measurement in result.measurements) {
+            assertTrue(Regex("^[0-9.]+ s, overshot [0-9.]+( cm|°), [0-9.]+ cm and [0-9.]+° off$").matches(measurement.value!!), measurement.value)
+        }
+        for (turn in result.measurements.subList(4, 6)) {
+            assertTrue("°, " in turn.value!!, "a turn overshoots in degrees: ${turn.value}")
+        }
+        assertTrue(robot.localizer.pose.distanceTo(Pose.ZERO) <= 2.cm, "back at the start: ${robot.localizer.pose}")
     }
 }

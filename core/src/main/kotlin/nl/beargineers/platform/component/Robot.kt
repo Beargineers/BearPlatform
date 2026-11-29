@@ -32,7 +32,12 @@ abstract class Robot(val host: RobotHost) : Component() {
         reported += warning
     }
 
+    /** The robot and all its parts, in update order */
+    @PublishedApi
     internal fun components(): List<Component> = order ?: inOrder().also { order = it }
+
+    /** The robot's parts that are a [T], like its drivetrain, in update order */
+    inline fun <reified T : Any> partsOf(): List<T> = components().filterIsInstance<T>()
 
     internal fun partAdded() {
         order = null

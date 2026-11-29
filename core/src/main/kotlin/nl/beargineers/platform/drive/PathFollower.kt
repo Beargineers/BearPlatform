@@ -1,6 +1,7 @@
 package nl.beargineers.platform.drive
 
 import nl.beargineers.platform.component.Component
+import nl.beargineers.platform.config.ConfigScope
 import nl.beargineers.platform.config.config
 import nl.beargineers.platform.control.Pid
 import nl.beargineers.platform.control.PidGains
@@ -19,6 +20,7 @@ import nl.beargineers.platform.units.perSecond
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -102,6 +104,38 @@ class PathFollower(
      * like when pushing against a wall. Slow progress isn't a stall.
      */
     val stallTime by config(500.milliseconds)
+
+    private val tuningSettings = object : ConfigScope {
+        override val configScope = "${this@PathFollower.configScope}.tuning"
+
+        /** Room the drive characterization has ahead of the robot, or to its right */
+        val room by config(200.cm)
+
+        /** How far the test moves go */
+        val moveDistance by config(60.cm)
+    }
+
+    init {
+        val room = tuningSetting("tuning.room", "100cm", "150cm", "200cm", "250cm", "300cm")
+        fun roomText() = "${tuningSettings.room.inCm.roundToInt()} cm"
+        val ways = mapOf(DriveAxis.FORWARD to "ahead and 30 cm behind", DriveAxis.STRAFE to "to the right and 30 cm to the left")
+        for (axis in DriveAxis.entries) {
+            tuning(
+                "characterize ${axis.label}",
+                needs = { ways[axis]?.let { "${roomText()} clear $it" } ?: "room to turn in place" },
+                settings = if (axis == DriveAxis.TURN) emptyList() else listOf(room),
+            ) {
+                DriveCharacterization(this@PathFollower, drive, localizer, axis, tuningSettings.room).run(this)
+            }
+        }
+        tuning(
+            "test moves",
+            needs = { "${tuningSettings.moveDistance.inCm.roundToInt()} cm clear ahead and to the right" },
+            settings = listOf(tuningSetting("tuning.moveDistance", "30cm", "60cm", "90cm", "120cm")),
+        ) {
+            TestMoves(this@PathFollower, localizer, tuningSettings.moveDistance).run(this)
+        }
+    }
 
     // Integral zones as in the DECODE follower: the integral only helps close to the target
     private val forwardPid = Pid(integralZone = 20.0, timeSource = runtime.timeSource) { forwardGains }

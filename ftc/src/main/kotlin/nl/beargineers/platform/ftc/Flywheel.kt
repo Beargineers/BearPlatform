@@ -2,6 +2,7 @@ package nl.beargineers.platform.ftc
 
 import com.qualcomm.robotcore.hardware.DcMotorSimple.Direction
 import nl.beargineers.platform.component.Component
+import nl.beargineers.platform.config.ConfigScope
 import nl.beargineers.platform.config.config
 import nl.beargineers.platform.config.optionalConfig
 import nl.beargineers.platform.control.PidfGains
@@ -93,6 +94,23 @@ class Flywheel private constructor(
 
     init {
         require(motors.isNotEmpty()) { "${describe()} needs at least one motor" }
+    }
+
+    private val tuningSettings = object : ConfigScope {
+        override val configScope = "${this@Flywheel.configScope}.tuning"
+
+        /** The speed to find gains at: about where the wheel shoots */
+        val speed by config(3000.rpm)
+    }
+
+    init {
+        tuning(
+            "find gains",
+            needs = { "the wheel free to spin, with nothing in it" },
+            settings = listOf(tuningSetting("tuning.speed", *(1..12).map { "${it * 500}rpm" }.toTypedArray())),
+        ) {
+            FlywheelGains(this@Flywheel, tuningSettings.speed).run(this)
+        }
     }
 
     /**
