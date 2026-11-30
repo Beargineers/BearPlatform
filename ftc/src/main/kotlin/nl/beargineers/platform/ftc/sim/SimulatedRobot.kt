@@ -140,10 +140,11 @@ internal class SimulatedRobot(val clock: () -> Long = System::nanoTime) {
 
         val lag = settings.lag.toDouble(DurationUnit.SECONDS)
         val share = if (lag <= 0) 1.0 else 1 - exp(-seconds / lag)
-        forward += (forwardTarget - forward) * share
-        left += (leftTarget - left) * share
-        turning += (turnTarget - turning) * share
-        if (forward != 0.0 || left != 0.0 || turning != 0.0) moved = true
+        forward = slowing(forward + (forwardTarget - forward) * share, forwardTarget)
+        left = slowing(left + (leftTarget - left) * share, leftTarget)
+        turning = slowing(turning + (turnTarget - turning) * share, turnTarget)
+        // Its wheels move it, not what is left of the last opmode's speed
+        if (forwardTarget != 0.0 || leftTarget != 0.0 || turnTarget != 0.0) moved = true
 
         val middle = heading + turning * seconds / 2
         x += (forward * cos(middle) - left * sin(middle)) * seconds
@@ -151,6 +152,9 @@ internal class SimulatedRobot(val clock: () -> Long = System::nanoTime) {
         heading += turning * seconds
         stopAtTheWalls()
     }
+
+    /** [speed], or none once it nearly died out with nothing pushing: slowing down by a share at a time never ends */
+    private fun slowing(speed: Double, target: Double): Double = if (target == 0.0 && abs(speed) < RESTING) 0.0 else speed
 
     /** The share of top speed that [power] reaches: none until it overcomes [friction], all at full power */
     private fun moving(power: Double, friction: Double): Double =
@@ -199,6 +203,9 @@ internal class SimulatedRobot(val clock: () -> Long = System::nanoTime) {
     private companion object {
         /** Seconds the model moves at most in one step */
         const val MAX_STEP = 0.002
+
+        /** A speed below this, in cm or radians per second, is standing still */
+        const val RESTING = 0.001
         const val NOMINAL_VOLTAGE = 12.0
         /** From the center of an FTC field to its walls: three tiles of 24 inches, when the season sets no field */
         val DEFAULT_HALF_FIELD = 72.inch

@@ -148,6 +148,29 @@ class SimulatedRobotTest {
     }
 
     @Test
+    fun theNextOpModesCodePutsTheRobotDownAgain() {
+        val robot = DrivingRobot(host)
+        host.runner.init()
+        simulated.attach(robot, host.hardware)
+        robot.localizer.pose = Pose.ZERO
+        host.runner.tick()
+        robot.drive.drive(1.0, 0.0, 0.0)
+        wait(0.5)
+        robot.drive.drive(0.0, 0.0, 0.0)
+        wait(2.0)
+
+        // The next opmode, like a second run of an autonomous, starts from a pose of its own
+        val next = SimulatedHost(simulated)
+        val nextRobot = DrivingRobot(next)
+        next.runner.init()
+        simulated.attach(nextRobot, next.hardware)
+        nextRobot.localizer.pose = Pose((-50).cm, 20.cm, 45.degrees)
+        next.runner.tick()
+
+        assertPose(-50.0, 20.0, 45.0, simulated.pose)
+    }
+
+    @Test
     fun theDriveMovesByItsSettings() {
         Config.load("localizer.forwardPodLeft = 0\nlocalizer.strafePodForward = 0\nsim.topSpeed = 100cm/s\nsim.lag = 0ms\nsim.battery = 12")
         val robot = DrivingRobot(host)
