@@ -16,7 +16,7 @@ gradlePlugin {
             id = "nl.beargineers.platform"
             implementationClass = "nl.beargineers.platform.gradle.BearPlatformPlugin"
             displayName = "BearPlatform"
-            description = "Tasks that talk to a robot running BearPlatform: sendConfig, downloadMatchLogs, robotCommand."
+            description = "Tasks that talk to a robot running BearPlatform: sendConfig, pullConfig, downloadMatchLogs, robotCommand; and simulate, which runs opmodes on a simulated robot."
         }
     }
 }

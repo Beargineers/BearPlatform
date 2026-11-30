@@ -2,6 +2,8 @@ package nl.beargineers.platform.ftc
 
 import com.qualcomm.robotcore.hardware.VoltageSensor
 import nl.beargineers.platform.config.Config
+import nl.beargineers.platform.ftc.sim.Unanswered
+import nl.beargineers.platform.ftc.sim.fake
 import nl.beargineers.platform.telemetry.RobotTelemetry
 import kotlin.test.BeforeTest
 import kotlin.test.Test

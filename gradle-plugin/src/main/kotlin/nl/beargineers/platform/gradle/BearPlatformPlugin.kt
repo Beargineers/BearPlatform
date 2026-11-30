@@ -5,6 +5,7 @@ import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.testing.Test
 import java.io.File
 import java.util.Properties
 
@@ -13,7 +14,8 @@ import java.util.Properties
  * - `sendConfig` sends the module's `res/raw/config.properties` to the robot, where it takes effect right away;
  * - `pullConfig` writes the robot's config into that file: settings changed on the robot, like tuning results;
  * - `downloadMatchLogs` downloads the SDK's match logs into `matchLogs/`, and deletes them from the robot;
- * - `robotCommand --name="forward 60 cm"` starts a command the running opmode offers; without a name, it lists them.
+ * - `robotCommand --name="forward 60 cm"` starts a command the running opmode offers; without a name, it lists them;
+ * - `simulate --opmode="Auto"` runs an opmode on this computer, on a simulated robot; without a name, it lists them.
  *
  * They reach the robot on its WiFi. Over USB, set `bear.robot=usb` (in `gradle.properties`, or `-Pbear.robot=usb`):
  * they forward the robot's port with adb first.
@@ -50,10 +52,25 @@ class BearPlatformPlugin : Plugin<Project> {
         project.tasks.register("robotCommand", RobotCommand::class.java) { task ->
             task.description = "Starts a command the running opmode offers: --name=\"forward 60 cm\". Lists them without --name."
         }
+        // The simulator runs the app module's classes as its unit tests do, so it comes with the Android plugin's tasks
+        project.plugins.withId("com.android.application") {
+            Simulate.letAndroidMethodsDoNothing(project)
+            project.tasks.register("simulate", Simulate::class.java) { task ->
+                task.group = "robot"
+                task.description = "Runs an opmode on this computer, on a simulated robot: --opmode=\"Auto\". Lists them without --opmode."
+                task.classpath.from(project.files({ (project.tasks.getByName(UNIT_TESTS) as Test).classpath }))
+                task.config.convention(extension.config)
+                task.settings.convention(project.layout.buildDirectory.dir("simulator/settings"))
+                task.projectRoot.convention(project.rootProject.layout.projectDirectory)
+            }
+        }
     }
 
     companion object {
         const val DEFAULT_ROBOT = "http://192.168.43.1:8080"
+
+        /** The Android plugin's task running the app's unit tests, whose classpath the simulator runs on */
+        private const val UNIT_TESTS = "testDebugUnitTest"
 
         /** adb from the Android SDK that Android Studio set up, or from the PATH */
         internal fun findAdb(rootDir: File): String {

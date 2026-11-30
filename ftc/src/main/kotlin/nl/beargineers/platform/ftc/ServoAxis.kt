@@ -106,6 +106,9 @@ class ServoAxis(
             return zero + servoDegrees.degrees / gearRatio
         }
 
+    /** The encoder's angle with the servo at [position], 0 to 1: [angle] the other way round, for the simulator */
+    internal fun encoderAngleAt(position: Double): Angle = encoderAtStart + (range.inDegrees * position).degrees
+
     /** Whether it is within [tolerance] of its [target]; without position feedback, whether it has a target */
     val isAtTarget: Boolean
         get() {

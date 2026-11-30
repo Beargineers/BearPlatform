@@ -83,6 +83,13 @@ class AbsoluteEncoder(
      */
     val position: Angle get() = ((turns + (turnFraction ?: 0.0)) / gearRatio).rotations
 
+    /** The voltage the encoder gives where its [angle] is [angle]: reading the other way round, for the simulator */
+    internal fun voltageAt(angle: Angle): Double {
+        var fraction = ((angle.inDegrees + zero.inDegrees) / 360).mod(1.0)
+        if (direction == Direction.REVERSE) fraction = 1 - fraction
+        return minVoltage + fraction * (maxVoltage - minVoltage)
+    }
+
     private fun read() {
         val volts = device.voltage
         voltage = volts

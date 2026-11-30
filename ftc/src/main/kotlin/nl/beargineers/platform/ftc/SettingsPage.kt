@@ -40,7 +40,7 @@ internal object SettingsPage {
         val problemsHtml = if (declarations.isEmpty()) {
             """<p class="muted">Run an opmode to see the settings its robot has, and to have values checked.</p>"""
         } else {
-            Config.problems().takeIf { it.isNotEmpty() }?.let { """<div class="warn">${list(it)}</div>""" } ?: ""
+            Config.problems(RobotEnvironment.current.settingsElsewhere).takeIf { it.isNotEmpty() }?.let { """<div class="warn">${list(it)}</div>""" } ?: ""
         }
 
         val resetHtml = if (!config.isEdited) "" else """

@@ -91,8 +91,11 @@ object Config {
      * Human-readable problems with the current config: values that can't be read, required settings without a value,
      * and keys that no declared setting uses, which usually are typos. Ask after the robot is fully created,
      * otherwise settings of code that doesn't exist yet show up as unused.
+     *
+     * Settings of the scopes in [elsewhere] are for code that doesn't run here, like the simulator's `sim` settings on
+     * the robot: nothing here uses them, and that is no problem.
      */
-    fun problems(): List<String> {
+    fun problems(elsewhere: Set<String> = emptySet()): List<String> {
         val values = snapshot.values
         val invalid = declarations().mapNotNull { declaration ->
             val raw = values[declaration.key]
@@ -102,7 +105,8 @@ object Config {
                 else -> null
             }
         }
-        val unused = (values.keys - declarations.keys).sorted().map { key ->
+        val forElsewhere = { key: String -> elsewhere.any { key.startsWith("$it.") } }
+        val unused = (values.keys - declarations.keys).filterNot(forElsewhere).sorted().map { key ->
             "$key is set but nothing uses it" + (suggestionFor(key)?.let { ". Did you mean $it?" } ?: "")
         }
         return invalid + unused

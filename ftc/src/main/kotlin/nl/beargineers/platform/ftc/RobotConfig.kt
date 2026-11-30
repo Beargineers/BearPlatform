@@ -1,10 +1,8 @@
 package nl.beargineers.platform.ftc
 
 import android.content.Context
-import com.qualcomm.ftccommon.configuration.RobotConfigFileManager
 import nl.beargineers.platform.config.Config
 import nl.beargineers.platform.config.ConfigException
-import org.firstinspires.ftc.robotcore.internal.system.AppUtil
 import java.io.File
 
 /**
@@ -75,12 +73,13 @@ class RobotConfig(
         /**
          * The config of the app on this Control Hub. The bundled config is `res/raw/config.properties` of the app;
          * edits are kept in `FIRST/settings/BearPlatformConfig` on the Control Hub. (Not `BearPlatform`: the DECODE
-         * code keeps a file of its own settings there.)
+         * code keeps a file of its own settings there.) In the simulator, the simulator's.
          */
-        fun onRobot(context: Context): RobotConfig = onRobot ?: synchronized(this) {
+        fun onRobot(context: Context?): RobotConfig = RobotEnvironment.current.config ?: onRobot ?: synchronized(this) {
             onRobot ?: run {
+                requireNotNull(context) { "The robot's config needs the app's context" }
                 val installedAt = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-                val files = ConfigFiles(File(AppUtil.ROBOT_SETTINGS, "BearPlatformConfig"), installedAt.toString()) {
+                val files = ConfigFiles(File(RobotEnvironment.current.settings, "BearPlatformConfig"), installedAt.toString()) {
                     bundled(context)
                 }
                 RobotConfig(files, installedAt) { activeRobotConfiguration() }
@@ -96,5 +95,4 @@ class RobotConfig(
 }
 
 /** The name of the robot configuration picked on the Driver Station; null where there is none, like in tests */
-internal fun activeRobotConfiguration(): String? =
-    runCatching { RobotConfigFileManager().activeConfig.name }.getOrNull()?.takeIf { it.isNotBlank() }
+internal fun activeRobotConfiguration(): String? = RobotEnvironment.current.robotConfiguration

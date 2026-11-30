@@ -234,6 +234,17 @@ class ConfigTest {
     }
 
     @Test
+    fun settingsForCodeElsewhereAreNoProblem() {
+        Shooter()
+        Config.load("sim.topSpeed = 150cm/s\nsimulated = yes\nShooter.kv = 1")
+        val problems = Config.problems(elsewhere = setOf("sim"))
+        assertTrue(problems.none { "sim.topSpeed" in it }, "$problems")
+        // Only the scope's settings: a key that merely starts the same is still checked, and so are other scopes'
+        assertTrue("simulated is set but nothing uses it" in problems, "$problems")
+        assertTrue("Shooter.kv is set but nothing uses it. Did you mean Shooter.kV?" in problems, "$problems")
+    }
+
+    @Test
     fun enumsByNameOrUniqueBeginning() {
         val turret = Turret()
         Config.load("Turret.mode = follow")

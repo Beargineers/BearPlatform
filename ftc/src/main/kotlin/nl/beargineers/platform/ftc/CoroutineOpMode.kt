@@ -3,7 +3,6 @@ package nl.beargineers.platform.ftc
 import com.qualcomm.hardware.lynx.LynxModule
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode
 import com.qualcomm.robotcore.eventloop.opmode.OpMode
-import com.qualcomm.robotcore.util.RobotLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import nl.beargineers.platform.component.Robot
@@ -45,7 +44,7 @@ import kotlin.time.Duration
  * runs coroutines, and sends what they [show] to the Driver Station and the robot's graphs page.
  */
 abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
-    final override val runner = RobotRunner(log = { RobotLog.ii(LOG_TAG, "%s", it) })
+    final override val runner = RobotRunner(log = { RobotEnvironment.current.info(it) })
 
     final override val opMode: OpMode get() = this
 
@@ -160,14 +159,14 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
             for (robot in robotsToCreate) robot.create()
             // Fails INIT, listing every value that can't be read, rather than failing in the middle of a match
             RobotConfig.onRobot(hardwareMap.appContext).loadForOpMode()
-            val configProblems = Config.problems().map { "Config: $it" }
-            configProblems.forEach { RobotLog.ww(LOG_TAG, "%s", it) }
+            val configProblems = Config.problems(RobotEnvironment.current.settingsElsewhere).map { "Config: $it" }
+            configProblems.forEach { RobotEnvironment.current.warn(it) }
             html = runner.telemetry.html
             telemetry.setDisplayFormat(if (html) Telemetry.DisplayFormat.HTML else Telemetry.DisplayFormat.CLASSIC)
 
             battery.update()
             val batteryWarning = listOfNotNull(battery.warning())
-            batteryWarning.forEach { RobotLog.ww(LOG_TAG, "%s", it) }
+            batteryWarning.forEach { RobotEnvironment.current.warn(it) }
 
             val remembered = RememberedChoices.onRobot()
             if (choices.all.isNotEmpty()) recallChoices(remembered)
@@ -205,7 +204,7 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
         try {
             choices.recall(remembered.read())
         } catch (e: Exception) {
-            RobotLog.ww(LOG_TAG, "Couldn't read the remembered choices: %s", e.toString())
+            RobotEnvironment.current.warn("Couldn't read the remembered choices: $e")
         }
     }
 
@@ -213,7 +212,7 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
         try {
             remembered.remember(choices.toRemember())
         } catch (e: Exception) {
-            RobotLog.ww(LOG_TAG, "Couldn't remember the choices: %s", e.toString())
+            RobotEnvironment.current.warn("Couldn't remember the choices: $e")
         }
     }
 
@@ -227,7 +226,7 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
         loopTimer.loopStarted(runtime.elapsed)
         report.startLoop()
         for (i in hubs.indices) hubs[i].clearBulkCache()
-        val readsOverBudget = deviceReader.checkBudget(readerSettings.budget) { RobotLog.ww(LOG_TAG, "%s", it) }
+        val readsOverBudget = deviceReader.checkBudget(readerSettings.budget) { RobotEnvironment.current.warn(it) }
         if (report.isCollecting) {
             warnings.forEach { report.show(Styled.colored("⚠ $it", Styled.WARNING)) }
             if (readsOverBudget != null) report.show(Styled.colored("⚠ $readsOverBudget", Styled.WARNING))

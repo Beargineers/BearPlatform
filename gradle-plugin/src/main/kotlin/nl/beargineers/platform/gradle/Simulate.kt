@@ -1,0 +1,101 @@
+package nl.beargineers.platform.gradle
+
+import org.gradle.api.DefaultTask
+import org.gradle.api.Project
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Classpath
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.options.Option
+import org.gradle.process.ExecOperations
+import java.io.File
+import javax.inject.Inject
+
+/**
+ * Runs an opmode of the module on this computer, on a simulated robot: `--opmode="Auto"`, its name on the Driver
+ * Station. Without it, lists the module's opmodes. The opmode's own code runs, outside Android, the way the module's
+ * unit tests do; BearPlatform's simulator stands in for the robot (see `nl.beargineers.platform.ftc.sim.Simulator`).
+ */
+abstract class Simulate : DefaultTask() {
+    @get:Input
+    @get:Optional
+    @get:Option(option = "opmode", description = "The opmode to run, by its name on the Driver Station; without it, lists them")
+    abstract val opMode: Property<String>
+
+    @get:Input
+    @get:Optional
+    @get:Option(option = "robot", description = "The robot configuration picked on the Driver Station, like betaDecode")
+    abstract val robotConfiguration: Property<String>
+
+    @get:Input
+    @get:Optional
+    @get:Option(option = "seconds", description = "How long the opmode runs after START: 30 for an autonomous, 10 for a TeleOp")
+    abstract val seconds: Property<String>
+
+    /** The module's classes and everything they need, as its unit tests run them */
+    @get:Classpath
+    abstract val classpath: ConfigurableFileCollection
+
+    /** The module's config */
+    @get:Internal
+    abstract val config: RegularFileProperty
+
+    /** Where the simulated robot keeps settings between runs, like the remembered choices */
+    @get:Internal
+    abstract val settings: DirectoryProperty
+
+    /** The project's folder: the opmodes are among the classes built there, as the Driver Station lists them */
+    @get:Internal
+    abstract val projectRoot: DirectoryProperty
+
+    @get:Inject
+    protected abstract val exec: ExecOperations
+
+    init {
+        // It runs the robot, which is never up to date
+        outputs.upToDateWhen { false }
+    }
+
+    @TaskAction
+    fun simulate() {
+        val root = projectRoot.get().asFile
+        // The module's own classes and the FtcRobotController module's; not the libraries', which are many
+        val opModes = classpath.files.filter { it.startsWith(root) }
+        exec.javaexec { spec ->
+            spec.classpath = classpath
+            spec.mainClass.set(MAIN_CLASS)
+            spec.args(
+                listOfNotNull(
+                    opMode.orNull?.let { "--opmode=$it" },
+                    robotConfiguration.orNull?.let { "--robot=$it" },
+                    seconds.orNull?.let { "--seconds=$it" },
+                    "--config=${config.get().asFile}",
+                    "--settings=${settings.get().asFile}",
+                    "--opmodes=${opModes.joinToString(File.pathSeparator)}",
+                ),
+            )
+        }
+    }
+
+    internal companion object {
+        const val MAIN_CLASS = "nl.beargineers.platform.ftc.sim.Simulator"
+
+        /**
+         * Sets the module up for simulating: the simulator runs the module's classes the way its unit tests do, with
+         * Android's own methods doing nothing and answering zero, false or null, as they can't run on a computer. The
+         * Android Gradle plugin calls this `unitTests.returnDefaultValues`; it is set by reflection, as this plugin
+         * doesn't depend on that one.
+         */
+        fun letAndroidMethodsDoNothing(project: Project) {
+            val android = project.extensions.getByName("android")
+            val testOptions = android.javaClass.getMethod("getTestOptions").invoke(android)
+            val unitTests = testOptions.javaClass.getMethod("getUnitTests").invoke(testOptions)
+            unitTests.javaClass.getMethod("setReturnDefaultValues", Boolean::class.javaPrimitiveType).invoke(unitTests, true)
+        }
+    }
+}

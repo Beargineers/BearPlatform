@@ -8,6 +8,8 @@ import com.qualcomm.robotcore.hardware.I2cDeviceSynchSimple
 import nl.beargineers.platform.component.Robot
 import nl.beargineers.platform.component.RobotHost
 import nl.beargineers.platform.config.Config
+import nl.beargineers.platform.ftc.sim.Unanswered
+import nl.beargineers.platform.ftc.sim.fake
 import nl.beargineers.platform.geometry.Pose
 import nl.beargineers.platform.localization.Localizer
 import nl.beargineers.platform.units.cm

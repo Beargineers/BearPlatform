@@ -1,6 +1,5 @@
 package nl.beargineers.platform.ftc
 
-import org.firstinspires.ftc.robotcore.internal.system.AppUtil
 import java.io.File
 
 /**
@@ -30,7 +29,8 @@ class RememberedChoices(private val file: File) {
     }
 
     companion object {
-        /** The picks on this Control Hub, in `FIRST/settings/BearPlatformChoices.properties` */
-        fun onRobot(): RememberedChoices = RememberedChoices(File(AppUtil.ROBOT_SETTINGS, "BearPlatformChoices.properties"))
+        /** The picks on this Control Hub, in `FIRST/settings/BearPlatformChoices.properties`; in the simulator, the simulator's */
+        fun onRobot(): RememberedChoices =
+            RememberedChoices(File(RobotEnvironment.current.settings, "BearPlatformChoices.properties"))
     }
 }
