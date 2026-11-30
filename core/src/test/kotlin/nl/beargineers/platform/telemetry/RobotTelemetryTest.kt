@@ -6,6 +6,9 @@ import nl.beargineers.platform.component.RobotHost
 import nl.beargineers.platform.component.RobotRunner
 import nl.beargineers.platform.config.Config
 import nl.beargineers.platform.geometry.Alliance
+import nl.beargineers.platform.geometry.Point
+import nl.beargineers.platform.geometry.Pose
+import nl.beargineers.platform.units.cm
 import nl.beargineers.platform.units.degrees
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -62,6 +65,40 @@ class RobotTelemetryTest {
         time += 100.milliseconds
         telemetry.startLoop()
         assertEquals(emptyList(), telemetry.finishLoop())
+    }
+
+    @Test
+    fun theFieldViewDrawsWhatLoopsThatCollectLinesDraw() {
+        telemetry.startLoop()
+        assertEquals(emptyList(), telemetry.finishLoop())
+        assertNull(telemetry.field, "nothing drawn")
+
+        time += 100.milliseconds
+        telemetry.startLoop()
+        telemetry.drawRobot(Pose(10.cm, 20.cm, 90.degrees), 45.cm, 40.cm)
+        telemetry.drawPath(listOf(Pose(60.cm, 0.cm, 0.degrees)))
+        telemetry.mark("goal", Point(150.cm, 150.cm))
+        telemetry.finishLoop()
+        val field = telemetry.field!!
+        assertEquals(Pose(10.cm, 20.cm, 90.degrees), field.robot!!.pose)
+        assertEquals(40.cm, field.robot!!.width)
+        assertEquals(listOf(Pose(60.cm, 0.cm, 0.degrees)), field.path)
+        assertEquals(listOf("goal" to Point(150.cm, 150.cm)), field.marks.map { it.label to it.point })
+
+        // A loop that doesn't collect lines draws nothing, and the drawing stays
+        time += 10.milliseconds
+        telemetry.startLoop()
+        telemetry.mark("aim", Point(0.cm, 0.cm))
+        telemetry.finishLoop()
+        assertEquals(listOf("goal"), telemetry.field!!.marks.map { it.label })
+
+        // The next that collects starts over
+        time += 100.milliseconds
+        telemetry.startLoop()
+        telemetry.mark("aim", Point(0.cm, 0.cm))
+        telemetry.finishLoop()
+        assertNull(telemetry.field!!.robot)
+        assertEquals(listOf("aim"), telemetry.field!!.marks.map { it.label })
     }
 
     @Test

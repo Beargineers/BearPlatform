@@ -1,6 +1,7 @@
 package nl.beargineers.platform.ftc.sim
 
 import nl.beargineers.platform.component.Robot
+import nl.beargineers.platform.component.RobotSize
 import nl.beargineers.platform.config.Config
 import nl.beargineers.platform.ftc.Flywheel
 import nl.beargineers.platform.ftc.MecanumDrive
@@ -24,7 +25,7 @@ import kotlin.time.DurationUnit
  *
  * Its [MecanumDrive] moves it by the powers the platform sends the wheels, ignoring the motors' directions, as if the
  * robot were wired and configured right: up to a top speed each way, from a power it takes to start moving, with a lag
- * before it reaches a new speed. The walls stop it. Until it first moves, it stands wherever its code tells the
+ * before it reaches a new speed. The walls stop it, as big as `robotSize` says it is. Until it first moves, it stands wherever its code tells the
  * localizer it is, as the drivers put it down there. The Pinpoint reports how it moved since.
  *
  * Its moves are worked out whenever something reads it, for the time since the last read, so it needs no thread of
@@ -33,6 +34,9 @@ import kotlin.time.DurationUnit
 internal class SimulatedRobot(val clock: () -> Long = System::nanoTime) {
     /** How it moves, from the robot's config */
     val settings = SimulationSettings()
+
+    /** How big it is, for the walls */
+    private val size = RobotSize()
 
     /** In odometry: where it is and how it moves from where it started, as the Pinpoint sees it: cm, radians, per second */
     data class State(val x: Double, val y: Double, val heading: Double, val velocityX: Double, val velocityY: Double, val turning: Double)
@@ -155,8 +159,8 @@ internal class SimulatedRobot(val clock: () -> Long = System::nanoTime) {
     private fun stopAtTheWalls() {
         val wall = (Config.field?.halfSize ?: DEFAULT_HALF_FIELD).inCm
         val fieldHeading = startHeading + heading
-        val halfLength = settings.length.inCm / 2
-        val halfWidth = settings.width.inCm / 2
+        val halfLength = size.length.inCm / 2
+        val halfWidth = size.width.inCm / 2
         val limitX = wall - (halfLength * abs(cos(fieldHeading)) + halfWidth * abs(sin(fieldHeading)))
         val limitY = wall - (halfLength * abs(sin(fieldHeading)) + halfWidth * abs(cos(fieldHeading)))
         if (limitX < 0 || limitY < 0) return

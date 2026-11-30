@@ -4,7 +4,14 @@ import com.qualcomm.robotcore.hardware.VoltageSensor
 import nl.beargineers.platform.config.Config
 import nl.beargineers.platform.ftc.sim.Unanswered
 import nl.beargineers.platform.ftc.sim.fake
+import nl.beargineers.platform.geometry.Field
+import nl.beargineers.platform.geometry.FieldDirection
+import nl.beargineers.platform.geometry.FieldSymmetry
+import nl.beargineers.platform.geometry.Point
+import nl.beargineers.platform.geometry.Pose
 import nl.beargineers.platform.telemetry.RobotTelemetry
+import nl.beargineers.platform.units.cm
+import nl.beargineers.platform.units.degrees
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -111,6 +118,33 @@ class GraphsPageTest {
                 """"commands":[],"series":{"turn error":[[1.5,12.5]]}}""",
             GraphsPage.data(telemetry, run = 3, running = true, since = 0)
         )
+    }
+
+    @Test
+    fun dataHasWhatTheFieldViewDraws() {
+        val season = Config.field
+        try {
+            Config.field = null
+            telemetry.startLoop()
+            telemetry.drawRobot(Pose(10.cm, -20.cm, 90.degrees), 45.cm, 40.cm)
+            telemetry.drawPath(listOf(Pose(60.cm, 0.cm, 0.degrees)))
+            telemetry.mark("goal \"red\"", Point(150.cm, 150.cm))
+            telemetry.mark("aim", Pose(0.cm, 0.cm, 45.degrees))
+            telemetry.finishLoop()
+
+            // Without a season's field: the standard size, x away from the audience
+            assertTrue(
+                """"field":{"half":182.9,"xAxis":"AWAY_FROM_AUDIENCE",""" +
+                    """"robot":{"x":10.0,"y":-20.0,"h":90.0,"length":45.0,"width":40.0},""" +
+                    """"path":[{"x":60.0,"y":0.0,"h":0.0}],""" +
+                    """"marks":[{"label":"goal \"red\"","x":150.0,"y":150.0,"h":null},{"label":"aim","x":0.0,"y":0.0,"h":45.0}]}""" in
+                    GraphsPage.data(telemetry, run = 1, running = true, since = 0),
+            )
+            Config.field = Field(xAxis = FieldDirection.TOWARD_AUDIENCE, symmetry = FieldSymmetry.FLIP_Y, tileSize = 60.cm)
+            assertTrue(""""field":{"half":180.0,"xAxis":"TOWARD_AUDIENCE",""" in GraphsPage.data(telemetry, run = 1, running = true, since = 0))
+        } finally {
+            Config.field = season
+        }
     }
 
     @Test

@@ -4,14 +4,14 @@ import nl.beargineers.platform.config.ConfigScope
 import nl.beargineers.platform.config.config
 import nl.beargineers.platform.units.cm
 import nl.beargineers.platform.units.degrees
-import nl.beargineers.platform.units.inch
 import nl.beargineers.platform.units.perSecond
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * How the simulated robot moves: settings in the robot's config, `sim.topSpeed = 150cm/s`, which only the simulator
  * reads. The defaults are Beta's, a 12 kg mecanum robot on 435 rpm motors, as the Tune opmode measured it; a team's
- * robot moves like itself in the simulator once its own numbers are here, from its drive's characterization.
+ * robot moves like itself in the simulator once its own numbers are here, from its drive's characterization. Its size
+ * is the robot's own setting, `robotSize`.
  */
 internal class SimulationSettings : ConfigScope {
     override val configScope = SCOPE
@@ -36,12 +36,6 @@ internal class SimulationSettings : ConfigScope {
 
     /** How long the robot takes to get two thirds of the way to a new speed */
     val lag by config(150.milliseconds)
-
-    /** The robot's size front to back, for where it meets the walls */
-    val length by config(18.inch)
-
-    /** The robot's size side to side */
-    val width by config(18.inch)
 
     /** The battery's voltage, steady */
     val battery by config(12.5)

@@ -2,6 +2,8 @@ package nl.beargineers.platform.component
 
 import kotlinx.coroutines.CoroutineScope
 import nl.beargineers.platform.config.ConfigScope
+import nl.beargineers.platform.geometry.Point
+import nl.beargineers.platform.geometry.Pose
 import nl.beargineers.platform.runtime.ExclusiveResource
 import nl.beargineers.platform.runtime.LoopRuntime
 import nl.beargineers.platform.telemetry.RobotTelemetry
@@ -100,6 +102,12 @@ abstract class Component : ConfigScope {
 
     /** Records [value] under [name] for the live graphs on the robot's web page */
     fun graph(name: String, value: Double) = telemetry.graph(name, value)
+
+    /** Marks [point] on the graphs page's field view, named [label], for this loop: like a goal, or where it aims */
+    fun mark(label: String, point: Point) = telemetry.mark(label, point)
+
+    /** Marks [pose] on the field view, named [label] and facing its way, for this loop */
+    fun mark(label: String, pose: Pose) = telemetry.mark(label, pose)
 
     /**
      * Runs [block], adding how long it took to `time <name> ms` on the graphs when `telemetry.profile` is on. [counted]

@@ -7,6 +7,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import nl.beargineers.platform.component.Robot
 import nl.beargineers.platform.component.RobotRunner
+import nl.beargineers.platform.component.RobotSize
+import nl.beargineers.platform.drive.PathFollower
+import nl.beargineers.platform.geometry.Point
+import nl.beargineers.platform.geometry.Pose
+import nl.beargineers.platform.localization.Localizer
 import nl.beargineers.platform.config.Config
 import kotlin.time.Duration.Companion.milliseconds
 import java.util.concurrent.locks.LockSupport
@@ -133,6 +138,15 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
     /** Records [value] under [name] for the live graphs on the robot's web page */
     fun graph(name: String, value: Double) = runner.telemetry.graph(name, value)
 
+    /**
+     * Marks [point] on the graphs page's field view, named [label], for this loop, like [show]: a goal, or where the
+     * robot aims. The field view draws the robot by itself, where its localizer says it is, and where it drives to.
+     */
+    fun mark(label: String, point: Point) = runner.telemetry.mark(label, point)
+
+    /** Marks [pose] on the field view, named [label] and facing its way, for this loop */
+    fun mark(label: String, pose: Pose) = runner.telemetry.mark(label, pose)
+
     /** Writes [message] to the robot's log */
     fun log(message: String) = runner.telemetry.log(message)
 
@@ -242,6 +256,7 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
         report.timed("battery") { battery.update() }
         deviceReader.rethrowFailure()
         runner.tick()
+        if (report.isCollecting) drawField()
         report.timed("telemetry") {
             val lines = report.finishLoop(html) ?: return@timed
             // One block of HTML, which shows its lines the same whether the Driver Station puts each line apart or not
@@ -251,6 +266,26 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
     }
 
     private val memory = MemoryProfile()
+
+    /** How big the field view draws the robot */
+    private val robotSize = RobotSize()
+
+    // The parts the field view draws from, found once the robot has them
+    private var drawnRobot: Robot? = null
+    private var localizer: Localizer? = null
+    private var follower: PathFollower? = null
+
+    /** Draws the robot on the graphs page's field view where its localizer says it is, and where its follower drives to */
+    private fun drawField() {
+        val robot = runner.robot ?: return
+        if (robot !== drawnRobot) {
+            drawnRobot = robot
+            localizer = robot.partsOf<Localizer>().firstOrNull()
+            follower = robot.partsOf<PathFollower>().firstOrNull()
+        }
+        localizer?.let { runner.telemetry.drawRobot(it.pose, robotSize.length, robotSize.width) }
+        follower?.destinations?.takeIf { it.isNotEmpty() }?.let { runner.telemetry.drawPath(it) }
+    }
 
     /** Whether the Driver Station shows lines as HTML, with bold and colors: `telemetry.html`, read at INIT */
     private var html = false

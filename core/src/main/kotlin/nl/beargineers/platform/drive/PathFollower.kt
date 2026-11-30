@@ -148,6 +148,14 @@ class PathFollower(
     /** Drives to [target] and stops there. Returns false when it gave up on the way, stalled. */
     suspend fun driveTo(target: Pose, speed: Double = 1.0): Boolean = drivePath(listOf(Waypoint(target, speed)))
 
+    /**
+     * Where it is driving to, the next pose first, while it follows a path or holds a pose; empty otherwise. The graphs
+     * page's field view draws them.
+     */
+    @Volatile
+    var destinations: List<Pose> = emptyList()
+        private set
+
     /** Drives through [waypoints] in order and stops at the last. Returns false when it gave up on the last, stalled. */
     suspend fun drivePath(vararg waypoints: Waypoint): Boolean = drivePath(waypoints.asList())
 
@@ -163,6 +171,7 @@ class PathFollower(
             try {
                 follow(waypoints, stopAtEnd).also { finished = true }
             } finally {
+                destinations = emptyList()
                 // Stopped by another action or the sticks, the motors stop too
                 if (stopAtEnd || !finished) drive.stopMoving()
             }
@@ -177,8 +186,10 @@ class PathFollower(
     suspend fun hold(target: Pose): Nothing {
         drive.takeOver("hold $target") {
             try {
+                destinations = listOf(target)
                 keepAt(target)
             } finally {
+                destinations = emptyList()
                 drive.stopMoving()
             }
         }
@@ -206,6 +217,7 @@ class PathFollower(
         val start = runtime.elapsed
         var index = 0
         var progress = Progress(start)
+        destinations = waypoints.map { it.pose }
         resetPids()
         while (true) {
             val waypoint = waypoints[index]
@@ -235,6 +247,7 @@ class PathFollower(
                     return arrived
                 }
                 index++
+                destinations = waypoints.subList(index, waypoints.size).map { it.pose }
                 progress = Progress(now)
                 // The error jumps to the next point, which must not look like a sudden change to the PIDs
                 resetPids()

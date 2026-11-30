@@ -3,6 +3,9 @@ package nl.beargineers.platform.telemetry
 import nl.beargineers.platform.config.ConfigScope
 import nl.beargineers.platform.config.config
 import nl.beargineers.platform.geometry.Alliance
+import nl.beargineers.platform.geometry.Point
+import nl.beargineers.platform.geometry.Pose
+import nl.beargineers.platform.units.Distance
 import java.util.Locale
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -10,12 +13,13 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
 
 /**
- * What the robot reports while it runs: lines for the Driver Station, numbers to graph, and log messages.
- * Components and opmodes use it through their `show()`, `graph()` and `log()`.
+ * What the robot reports while it runs: lines for the Driver Station, numbers to graph, what the graphs page's field
+ * view draws, and log messages. Components and opmodes use it through their `show()`, `graph()`, `mark()` and `log()`.
  *
  * Loops are much faster than anyone can read, so lines are only collected every [updateInterval]: in the loops
- * between, `show()` does nothing. Values are turned into text only in the loops that collect them. The host (the
- * opmode) calls [startLoop] and [finishLoop] around every loop, and publishes what [finishLoop] returns.
+ * between, `show()` does nothing, and so does drawing on the field view. Values are turned into text only in the loops
+ * that collect them. The host (the opmode) calls [startLoop] and [finishLoop] around every loop, and publishes what
+ * [finishLoop] returns.
  *
  * Graphs keep the last 30 seconds or so of every value, at most one sample per 10 ms.
  */
@@ -133,6 +137,16 @@ class RobotTelemetry(
     var lines: List<String> = emptyList()
         private set
 
+    // What this loop draws on the field view
+    private var robotOnField: RobotOnField? = null
+    private val path = ArrayList<Pose>()
+    private val marks = ArrayList<FieldMark>()
+
+    /** What the field view draws, as of the last loop that collected lines; null when that loop drew nothing */
+    @Volatile
+    var field: FieldDrawing? = null
+        private set
+
     // In the order values first came, for the graphs page. Changed only by the loop thread, and only under its own lock.
     private val series = LinkedHashMap<String, Series>()
     private var lastSeq = 0L
@@ -179,6 +193,28 @@ class RobotTelemetry(
         topLines++
     }
 
+    /** Draws the robot on the graphs page's field view at [pose], [length] by [width], for this loop */
+    fun drawRobot(pose: Pose, length: Distance, width: Distance) {
+        if (isCollecting) robotOnField = RobotOnField(pose, length, width)
+    }
+
+    /** Draws where the robot is driving to on the field view, the next pose first, for this loop */
+    fun drawPath(poses: List<Pose>) {
+        if (!isCollecting) return
+        path.clear()
+        path.addAll(poses)
+    }
+
+    /** Marks [point] on the field view, named [label], for this loop: like a goal, or where the robot aims */
+    fun mark(label: String, point: Point) {
+        if (isCollecting) marks += FieldMark(label, point)
+    }
+
+    /** Marks [pose] on the field view, named [label] and facing its way, for this loop */
+    fun mark(label: String, pose: Pose) {
+        if (isCollecting) marks += FieldMark(label, pose.point, pose.heading)
+    }
+
     /** Records [value] under [name] for the graphs. Values that aren't finite numbers are skipped. */
     fun graph(name: String, value: Double) {
         if (!value.isFinite()) return
@@ -204,6 +240,9 @@ class RobotTelemetry(
             labels.clear()
             values.clear()
             topLines = 0
+            robotOnField = null
+            path.clear()
+            marks.clear()
             if (profiledLoops > 0) reportTimings()
         }
         isProfiling = profile
@@ -242,6 +281,8 @@ class RobotTelemetry(
             if (value === WHOLE_LINE || value is StyledLine) labels[i] else "${labels[i]}: ${formatValue(value)}"
         }
         lines = finished
+        val robot = robotOnField
+        field = if (robot == null && path.isEmpty() && marks.isEmpty()) null else FieldDrawing(robot, path.toList(), marks.toList())
 
         val interval = logInterval
         if (interval > Duration.ZERO && finished.isNotEmpty()) {

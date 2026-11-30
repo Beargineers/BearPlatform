@@ -10,6 +10,7 @@ import nl.beargineers.platform.drive.PathFollower
 import com.qualcomm.robotcore.hardware.DcMotorSimple.Direction
 import nl.beargineers.platform.ftc.CoroutineOpMode
 import nl.beargineers.platform.ftc.Flywheel
+import nl.beargineers.platform.ftc.LiveTelemetry
 import nl.beargineers.platform.ftc.MecanumDrive
 import nl.beargineers.platform.ftc.PinpointLocalizer
 import nl.beargineers.platform.ftc.RobotChoice
@@ -130,6 +131,12 @@ class SimulatorTest {
         assertContains(text, "Driving for BLUE")
         assertContains(text, "Arrived")
         assertContains(text, "\nSTOP\n")
+
+        // The graphs page's field view drew the robot where it ended, as big as robotSize says, and it drives nowhere
+        val drawn = LiveTelemetry.current!!.field!!
+        assertTrue(drawn.robot!!.pose.distanceTo(end) < 2.cm, "drawn at ${drawn.robot!!.pose}, ended at $end")
+        assertEquals(18 * 2.54, drawn.robot!!.length.inCm, 1e-9)
+        assertEquals(emptyList(), drawn.path)
     }
 
     @Test
@@ -138,7 +145,9 @@ class SimulatorTest {
 
         val text = output.joinToString("\n")
         assertContains(text, "Flywheel ready: true")
-        assertTrue(Regex("Table arrived: true, at 9\\d\\.\\d°").containsMatchIn(text), text)
+        // Arrived within the axis's tolerance of 2°
+        val angle = Regex("Table arrived: true, at (-?\\d+\\.\\d)°").find(text)?.groupValues?.get(1)?.toDouble()
+        assertTrue(angle != null && abs(angle - 90) <= 2, text)
         // The motors' encoders move, so the platform doesn't stop them as stuck
         assertTrue("Stopped" !in text, text)
     }

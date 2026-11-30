@@ -1,8 +1,14 @@
 package nl.beargineers.platform.ftc
 
+import nl.beargineers.platform.config.Config
+import nl.beargineers.platform.geometry.FieldDirection
+import nl.beargineers.platform.geometry.Pose
 import nl.beargineers.platform.input.RemoteCommands
+import nl.beargineers.platform.telemetry.FieldDrawing
 import nl.beargineers.platform.telemetry.RobotTelemetry
 import nl.beargineers.platform.tuning.TuningSession
+import nl.beargineers.platform.units.inch
+import java.util.Locale
 import kotlin.time.DurationUnit
 
 /** The telemetry of the opmode running now, or of the last one, for the graphs page */
@@ -37,8 +43,11 @@ internal object LiveTelemetry {
 }
 
 /**
- * Live graphs of what code records with `graph(...)`, and the Driver Station lines, drawn in the browser.
- * No charting library: the page has to work offline, on the robot's WiFi.
+ * Live graphs of what code records with `graph(...)`, the Driver Station lines, and the field view, drawn in the
+ * browser. No charting library: the page has to work offline, on the robot's WiFi.
+ *
+ * The field view shows the field as the audience sees it, with its tiles, and the robot on it where its localizer says
+ * it is, the track it drove, where its follower drives to, and what code marks with `mark(...)`.
  */
 internal object GraphsPage {
     const val PATH = "/bear/graphs"
@@ -47,8 +56,9 @@ internal object GraphsPage {
     const val APPLY_PATH = "/bear/tuning/apply"
 
     /**
-     * What the page polls for: samples after [since], the Driver Station lines, the commands offered, the current
-     * time in seconds, and which opmode run it all belongs to. In the `Tune` opmode, also the [tunings]' results.
+     * What the page polls for: samples after [since], the Driver Station lines, what the field view draws, the commands
+     * offered, the current time in seconds, and which opmode run it all belongs to. In the `Tune` opmode, also the
+     * [tunings]' results.
      */
     fun data(
         telemetry: RobotTelemetry?,
@@ -67,7 +77,9 @@ internal object GraphsPage {
             append(",\"time\":").append(rounded(time ?: 0.0))
             append(",\"lines\":[")
             telemetry?.lines.orEmpty().joinTo(this, ",") { json(it) }
-            append("],\"commands\":[")
+            append("]")
+            telemetry?.field?.let { append(",\"field\":").append(fieldJson(it)) }
+            append(",\"commands\":[")
             commands.joinTo(this, ",") {
                 "{\"name\":${json(it.name)},\"started\":${it.started},\"finished\":${it.finished}}"
             }
@@ -95,6 +107,11 @@ internal object GraphsPage {
         |.chart-head .value { font-family: ui-monospace, Menlo, monospace; }
         |canvas { display: block; width: 100%; height: 110px; border: 1px solid var(--line); border-radius: 6px; }
         |#lines { font: 13px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; margin: 0; }
+        |#top { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 10px 0; }
+        |#field { width: min(100%, 420px); height: auto; aspect-ratio: 1 / 1; border: none; }
+        |#field[hidden] { display: none; }
+        |#station { flex: 1 1 280px; min-width: 0; }
+        |#station h2 { margin-top: 0; }
         |.result { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
         |.result h3 { margin: 0 0 6px; font-size: 14px; }
         |.result table { border-collapse: collapse; font-size: 13px; }
@@ -112,9 +129,11 @@ internal object GraphsPage {
         |</div>
         |<div id="commands" class="row"></div>
         |<div id="tuning"></div>
+        |<div id="top">
+        |  <canvas id="field" hidden></canvas>
+        |  <div id="station"><h2>Driver Station</h2><pre id="lines"></pre></div>
+        |</div>
         |<div id="charts"></div>
-        |<h2>Driver Station</h2>
-        |<pre id="lines"></pre>
         |<script>
         |$SCRIPT
         |</script>
@@ -123,6 +142,37 @@ internal object GraphsPage {
     """.trimMargin()
 
     private fun rounded(seconds: Double) = Math.round(seconds * 1000) / 1000.0
+
+    /**
+     * The field view's drawing: the field's size and which way its x axis points, as the season's field says (with
+     * none, x points away from the audience), then cm and degrees
+     */
+    fun fieldJson(drawing: FieldDrawing): String = buildString {
+        val field = Config.field
+        append("{\"half\":").append(tenths((field?.halfSize ?: DEFAULT_HALF_FIELD).inCm))
+        append(",\"xAxis\":").append(json((field?.xAxis ?: FieldDirection.AWAY_FROM_AUDIENCE).name))
+        drawing.robot?.let { robot ->
+            append(",\"robot\":{").append(pose(robot.pose))
+            append(",\"length\":").append(tenths(robot.length.inCm))
+            append(",\"width\":").append(tenths(robot.width.inCm)).append('}')
+        }
+        append(",\"path\":[")
+        drawing.path.joinTo(this, ",") { "{" + pose(it) + "}" }
+        append("],\"marks\":[")
+        drawing.marks.joinTo(this, ",") { mark ->
+            "{\"label\":${json(mark.label)},\"x\":${tenths(mark.point.x.inCm)},\"y\":${tenths(mark.point.y.inCm)}" +
+                ",\"h\":${mark.heading?.let { tenths(it.inDegrees) } ?: "null"}}"
+        }
+        append("]}")
+    }
+
+    private fun pose(pose: Pose) =
+        "\"x\":${tenths(pose.x.inCm)},\"y\":${tenths(pose.y.inCm)},\"h\":${tenths(pose.heading.inDegrees)}"
+
+    private fun tenths(value: Double) = String.format(Locale.US, "%.1f", value)
+
+    /** From the center of an FTC field to its walls, when the season sets no field */
+    private val DEFAULT_HALF_FIELD = 72.inch
 
     /** The running tuning, and the latest results of each, the newest first */
     fun tuningJson(session: TuningSession): String = buildString {
@@ -169,11 +219,14 @@ internal object GraphsPage {
         const windowEl = document.getElementById('window');
         const commandsEl = document.getElementById('commands');
         const tuningEl = document.getElementById('tuning');
+        const fieldEl = document.getElementById('field');
         let commandNames = '';
         let tuningShown = '';
         const charts = new Map();
         const HINT = 'Values show up here as code records them with graph("name", value).';
         let since = 0, run = null, now = 0, paused = false;
+        // What the field view draws, and where the robot was: [time, x, y]
+        let field = null, track = [];
 
         pauseEl.onclick = () => {
           paused = !paused;
@@ -251,6 +304,128 @@ internal object GraphsPage {
           }
         }
 
+        // Field directions as the audience sees them: [to the right, away from the audience]
+        const DIRECTIONS = {
+          AWAY_FROM_AUDIENCE: [0, 1], TOWARD_AUDIENCE: [0, -1], AUDIENCE_LEFT: [-1, 0], AUDIENCE_RIGHT: [1, 0],
+        };
+        const MARK = '#e8590c';
+
+        // The field as the audience sees it, the audience at the bottom: tiles, the robot's track, where it drives to,
+        // the marks, and the robot
+        function drawField() {
+          fieldEl.hidden = !field;
+          if (!field) return;
+          const style = getComputedStyle(document.body);
+          const accent = style.getPropertyValue('--accent').trim();
+          const line = style.getPropertyValue('--line').trim();
+          const muted = style.getPropertyValue('--muted').trim();
+          const ratio = window.devicePixelRatio || 1;
+          const size = fieldEl.clientWidth;
+          fieldEl.width = size * ratio;
+          fieldEl.height = size * ratio;
+          const g = fieldEl.getContext('2d');
+          g.scale(ratio, ratio);
+          g.clearRect(0, 0, size, size);
+
+          // Room around the field for the tiles' names
+          const margin = 16;
+          const inner = size - 2 * margin;
+          const scale = inner / (2 * field.half);
+          const [xr, xa] = DIRECTIONS[field.xAxis] || [0, 1];
+          // +y is a quarter turn counterclockwise from +x, seen from above
+          const yr = -xa, ya = xr;
+          const at = (x, y) => [margin + inner / 2 + (x * xr + y * yr) * scale, margin + inner / 2 - (x * xa + y * ya) * scale];
+          const path = points => {
+            g.beginPath();
+            points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+          };
+
+          g.strokeStyle = line;
+          g.lineWidth = 1;
+          for (let i = 1; i < 6; i++) {
+            const p = margin + inner * i / 6;
+            path([[p, margin], [p, margin + inner]]);
+            g.stroke();
+            path([[margin, p], [margin + inner, p]]);
+            g.stroke();
+          }
+          g.strokeStyle = muted;
+          g.lineWidth = 2;
+          g.strokeRect(margin, margin, inner, inner);
+          // Columns A to F from the audience's left, rows 1 to 6 from the audience
+          g.fillStyle = muted;
+          g.font = '11px system-ui, sans-serif';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          for (let i = 0; i < 6; i++) {
+            g.fillText('ABCDEF'[i], margin + inner * (i + 0.5) / 6, size - margin / 2);
+            g.fillText(String(i + 1), margin / 2, margin + inner * (5.5 - i) / 6);
+          }
+
+          const span = Number(windowEl.value);
+          const recent = track.filter(p => p[0] >= now - span);
+          if (recent.length > 1) {
+            g.strokeStyle = accent;
+            g.globalAlpha = 0.35;
+            g.lineWidth = 2;
+            path(recent.map(p => at(p[1], p[2])));
+            g.stroke();
+            g.globalAlpha = 1;
+          }
+
+          // The robot's outline at a pose, its front marked by a line from its center
+          function outline(pose, length, width, ghost) {
+            const r = pose.h * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+            const corner = (f, l) => at(pose.x + f * c - l * s, pose.y + f * s + l * c);
+            path([corner(length / 2, width / 2), corner(length / 2, -width / 2), corner(-length / 2, -width / 2), corner(-length / 2, width / 2)]);
+            g.closePath();
+            g.strokeStyle = accent;
+            g.lineWidth = 2;
+            g.setLineDash(ghost ? [4, 4] : []);
+            if (!ghost) {
+              g.fillStyle = accent;
+              g.globalAlpha = 0.2;
+              g.fill();
+              g.globalAlpha = 1;
+            }
+            g.stroke();
+            path([at(pose.x, pose.y), corner(length / 2, 0)]);
+            g.stroke();
+            g.setLineDash([]);
+          }
+
+          const robot = field.robot;
+          if (field.path.length > 0) {
+            g.strokeStyle = accent;
+            g.lineWidth = 1.5;
+            g.setLineDash([6, 4]);
+            path((robot ? [robot] : []).concat(field.path).map(p => at(p.x, p.y)));
+            g.stroke();
+            g.setLineDash([]);
+            const last = field.path[field.path.length - 1];
+            if (robot) outline(last, robot.length, robot.width, true);
+          }
+
+          g.textAlign = 'left';
+          for (const m of field.marks) {
+            const [x, y] = at(m.x, m.y);
+            g.fillStyle = MARK;
+            g.strokeStyle = MARK;
+            g.beginPath();
+            g.arc(x, y, 4, 0, 2 * Math.PI);
+            g.fill();
+            if (m.h !== null) {
+              const r = m.h * Math.PI / 180;
+              path([[x, y], at(m.x + Math.cos(r) * 15 / scale, m.y + Math.sin(r) * 15 / scale)]);
+              g.lineWidth = 2;
+              g.stroke();
+            }
+            g.fillText(m.label, x + 7, y - 7);
+          }
+
+          if (robot) outline(robot, robot.length, robot.width, false);
+        }
+
         // Buttons for the commands the opmode offers; "…" while one runs
         function showCommands(commands) {
           const names = commands.map(c => c.name).join('\n');
@@ -323,6 +498,7 @@ internal object GraphsPage {
               // Another opmode: start over, asking for all of its samples
               run = data.run;
               since = 0;
+              track = [];
               charts.clear();
               chartsEl.innerHTML = '<p class="muted"></p>';
               chartsEl.firstChild.textContent = HINT;
@@ -331,6 +507,11 @@ internal object GraphsPage {
               for (const [name, points] of Object.entries(data.series)) chart(name).points.push(...points);
             }
             now = data.time;
+            field = data.field || null;
+            if (field && field.robot) {
+              track.push([now, field.robot.x, field.robot.y]);
+              track = track.filter(p => p[0] >= now - 60);
+            }
             linesEl.textContent = data.lines.join('\n');
             showCommands(data.running ? data.commands : []);
             showTuning(data.running ? data.tuning : null);
@@ -339,7 +520,10 @@ internal object GraphsPage {
           } catch (e) {
             statusEl.textContent = 'Not connected to the robot';
           }
-          if (!paused) draw();
+          if (!paused) {
+            draw();
+            drawField();
+          }
           setTimeout(poll, 100);
         }
 

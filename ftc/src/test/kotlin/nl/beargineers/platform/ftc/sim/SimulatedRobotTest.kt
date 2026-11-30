@@ -153,6 +153,9 @@ class SimulatedRobotTest {
         val robot = DrivingRobot(host)
         host.runner.init()
         simulated.attach(robot, host.hardware)
+        // Not where another test's robot ended, which the localizer carries over like from autonomous to TeleOp
+        robot.localizer.pose = Pose.ZERO
+        host.runner.tick()
 
         // Below the power it takes to start moving, it doesn't
         robot.drive.drive(0.05, 0.0, 0.0)

@@ -1,5 +1,6 @@
 package nl.beargineers.platform.drive
 
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import nl.beargineers.platform.component.Component
 import nl.beargineers.platform.component.Robot
@@ -10,6 +11,7 @@ import nl.beargineers.platform.geometry.Pose
 import nl.beargineers.platform.geometry.PoseVelocity
 import nl.beargineers.platform.geometry.RobotOffset
 import nl.beargineers.platform.localization.Localizer
+import nl.beargineers.platform.runtime.nextTick
 import nl.beargineers.platform.units.cm
 import nl.beargineers.platform.units.degrees
 import nl.beargineers.platform.units.perSecond
@@ -191,6 +193,23 @@ class PathFollowerTest {
         assertTrue(reached)
         assertTrue(robot.localizer.pose.distanceTo(c) <= 2.cm, "${robot.localizer.pose}")
         assertTrue(passing < stopping, "through the points took $passing, stopping at each $stopping")
+    }
+
+    @Test
+    fun saysWhereItIsDrivingTo() {
+        val a = Pose(100.cm, 0.cm, 0.degrees)
+        val b = Pose(100.cm, 100.cm, 0.degrees)
+        val seen = mutableListOf<List<Pose>>()
+        run {
+            coroutineScope {
+                val watching = launch { while (true) { seen += robot.follower.destinations; nextTick() } }
+                robot.follower.drivePath(Waypoint(a), Waypoint(b))
+                watching.cancel()
+            }
+        }
+        // Both points, then only the second once past the first, then nothing
+        assertEquals(listOf(listOf(a, b), listOf(b)), seen.distinct().filter { it.isNotEmpty() })
+        assertEquals(emptyList(), robot.follower.destinations)
     }
 
     @Test
