@@ -64,6 +64,22 @@ class RobotTelemetryTest {
     }
 
     @Test
+    fun linesAtTheTopStayAboveTheOthers() {
+        telemetry.startLoop()
+        telemetry.show("Battery", "12.6 V")
+        telemetry.showAtTop("Alliance: RED")
+        telemetry.show("Pose", "(0, 0)")
+        telemetry.showAtTop("Start: far")
+        assertEquals(listOf("Alliance: RED", "Start: far", "Battery: 12.6 V", "Pose: (0, 0)"), telemetry.finishLoop())
+
+        time += 100.milliseconds
+        telemetry.startLoop()
+        telemetry.show("Battery", "12.5 V")
+        telemetry.showAtTop("Alliance: BLUE")
+        assertEquals(listOf("Alliance: BLUE", "Battery: 12.5 V"), telemetry.finishLoop())
+    }
+
+    @Test
     fun linesAreCollectedOncePerUpdateInterval() {
         var computed = 0
         val published = (0 until 25).map {
@@ -100,6 +116,14 @@ class RobotTelemetryTest {
         telemetry.startLoop()
         timer.report()
         assertEquals(listOf("Loop: 100.0 ms average, 100.0 ms longest"), telemetry.finishLoop())
+
+        // Or when told to, like at START, so loops in INIT don't count
+        loopsOf(100)
+        timer.startOver()
+        loopsOf(4)
+        telemetry.startLoop()
+        timer.report()
+        assertEquals(listOf("Loop: 4.0 ms average, 4.0 ms longest"), telemetry.finishLoop())
     }
 
     @Test

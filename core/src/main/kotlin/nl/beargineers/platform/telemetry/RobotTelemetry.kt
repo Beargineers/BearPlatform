@@ -118,6 +118,9 @@ class RobotTelemetry(
     private val labels = ArrayList<String>()
     private val values = ArrayList<Any?>()
 
+    // How many of this loop's lines were shown at the top
+    private var topLines = 0
+
     /** The lines of the last loop that collected them */
     @Volatile
     var lines: List<String> = emptyList()
@@ -148,6 +151,17 @@ class RobotTelemetry(
         values += WHOLE_LINE
     }
 
+    /**
+     * Shows a line above all others, for this loop: for what the drivers act on, like a menu, which then stays in its
+     * place however many lines come after it. Lines shown at the top keep the order they were shown in.
+     */
+    fun showAtTop(line: String) {
+        if (!isCollecting) return
+        labels.add(topLines, line)
+        values.add(topLines, WHOLE_LINE)
+        topLines++
+    }
+
     /** Records [value] under [name] for the graphs. Values that aren't finite numbers are skipped. */
     fun graph(name: String, value: Double) {
         if (!value.isFinite()) return
@@ -172,6 +186,7 @@ class RobotTelemetry(
             lastCollected = time
             labels.clear()
             values.clear()
+            topLines = 0
             if (profiledLoops > 0) reportTimings()
         }
         isProfiling = profile

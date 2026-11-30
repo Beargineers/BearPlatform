@@ -3,24 +3,9 @@ package nl.beargineers.platform.tuning
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import nl.beargineers.platform.input.Button
+import nl.beargineers.platform.menu.MenuKeys
+import nl.beargineers.platform.menu.ValueLines
 import nl.beargineers.platform.runtime.nextTick
-
-/** The keys a [TuningMenu] reads: on an FTC gamepad, the dpad, A, B, X and Y */
-class MenuKeys(
-    val up: Button,
-    val down: Button,
-    val left: Button,
-    val right: Button,
-    /** Opens a tuning, and runs it: A */
-    val select: Button,
-    /** Goes back, and stops a running tuning: B */
-    val back: Button,
-    /** Sets what a tuning suggests: X */
-    val apply: Button,
-    /** Shows a tuning's last results: Y */
-    val results: Button,
-)
 
 /**
  * The Driver Station's menu of a [TuningSession]: the robot's tunings by part, chosen with the dpad.
@@ -38,7 +23,7 @@ class TuningMenu(private val session: TuningSession, private val keys: MenuKeys)
 
     private var screen: Screen = TuningList
     private var listCursor = 0
-    private var settingCursor = 0
+    private val settingLines = ValueLines()
     private var message: String? = null
     private var seenRuns = session.finishedRuns
 
@@ -103,7 +88,7 @@ class TuningMenu(private val session: TuningSession, private val keys: MenuKeys)
             keys.up.wasPressed -> listCursor = (listCursor - 1 + tunings.size) % tunings.size
             keys.down.wasPressed -> listCursor = (listCursor + 1) % tunings.size
             keys.select.wasPressed -> {
-                settingCursor = 0
+                settingLines.reset()
                 return Opened(tunings[listCursor])
             }
         }
@@ -139,11 +124,7 @@ class TuningMenu(private val session: TuningSession, private val keys: MenuKeys)
             // It starts in the next loop, and the menu shows it running then
             keys.select.wasPressed -> scope.launch { session.run(tuning) }
             keys.results.wasPressed && session.resultOf(tuning) != null -> return Results(tuning)
-            settings.isEmpty() -> {}
-            keys.up.wasPressed -> settingCursor = (settingCursor - 1 + settings.size) % settings.size
-            keys.down.wasPressed -> settingCursor = (settingCursor + 1) % settings.size
-            keys.left.wasPressed -> change(settings[settingCursor], -1)
-            keys.right.wasPressed -> change(settings[settingCursor], 1)
+            else -> settingLines.react(keys, settings.size) { line, by -> change(settings[line], by) }
         }
         return Opened(tuning)
     }
@@ -154,7 +135,7 @@ class TuningMenu(private val session: TuningSession, private val keys: MenuKeys)
         tuning.settings.forEachIndexed { i, setting ->
             val label = setting.key.removePrefix(tuning.owner.configScope + ".")
             val value = session.valueOf(setting)
-            show(if (i == settingCursor) " ▸ $label: ◂ $value ▸" else "    $label: $value")
+            show(settingLines.line(i, label, value))
         }
         show(
             buildString {
@@ -203,8 +184,6 @@ class TuningMenu(private val session: TuningSession, private val keys: MenuKeys)
     }
 
     private fun show(line: String) = session.telemetry.show(line)
-
-    private fun MenuKeys.anyPressed() = listOf(up, down, left, right, select, back, apply, results).any { it.wasPressed }
 
     private companion object {
         /** Lines of the list shown at once, around the chosen tuning */

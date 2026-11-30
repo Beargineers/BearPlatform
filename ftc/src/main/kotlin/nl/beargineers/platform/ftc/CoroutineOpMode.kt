@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode
 import com.qualcomm.robotcore.eventloop.opmode.OpMode
 import com.qualcomm.robotcore.util.RobotLog
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import nl.beargineers.platform.component.Robot
 import nl.beargineers.platform.component.RobotRunner
 import nl.beargineers.platform.config.Config
@@ -12,9 +13,13 @@ import kotlin.time.Duration.Companion.milliseconds
 import java.util.concurrent.locks.LockSupport
 import nl.beargineers.platform.config.config
 import nl.beargineers.platform.config.ConfigScope
+import nl.beargineers.platform.menu.ChoiceMenu
+import nl.beargineers.platform.menu.Choices
+import nl.beargineers.platform.menu.MenuKeys
 import nl.beargineers.platform.runtime.LoopRuntime
 import nl.beargineers.platform.telemetry.LoopTimer
 import kotlin.time.DurationUnit
+import kotlin.properties.PropertyDelegateProvider
 import kotlin.properties.ReadOnlyProperty
 import kotlin.reflect.KProperty
 import kotlin.time.Duration
@@ -22,13 +27,16 @@ import kotlin.time.Duration
 /**
  * Base class for opmodes written with coroutines. Declare the robot as a property, `val robot by robot(::GammaRobot)`,
  * or `by robot(DecodeRobots)` for an opmode several robots share (see [robot] and [RobotChoice]), then:
- * - [onInit] runs from INIT until START, e.g. for menus or picking the starting pose. START cancels it.
+ * - [onInit] runs from INIT until START, e.g. for showing that the robot is ready. START cancels it.
  * - [onStart] runs from START until the opmode ends.
  * - [onStop] runs at the very end, after all coroutines and components have stopped.
  *
+ * Choices the drivers pick in INIT, like the alliance or the autonomous routine, are properties too: see [choice].
+ *
  * INIT loads the robot's config (see [RobotConfig]) and fails if a value can't be read. Other config problems,
  * like keys nothing uses, warnings of the robot's components, and a low battery are shown on the Driver Station
- * until START. Device reads taking more of the time than `reader.budget` are shown while they do.
+ * until START, a line each marked ⚠, below the choices; the log tells more. Device reads taking more of the time than
+ * `reader.budget` are shown while they do. How long loops take and the battery's voltage are shown from START.
  *
  * Every loop reads the gamepads and all hub sensors (in one bulk read), updates the robot's components,
  * runs coroutines, and sends what they [show] to the Driver Station and the robot's graphs page.
@@ -45,6 +53,9 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
 
     /** Gamepad 2, read once per loop. Its config settings, like the deadband, start with `controller2.` */
     val controller2 = Controller(this, "controller2") { gamepad2 }
+
+    /** The keys of gamepad 1 the Driver Station's menus read: the INIT menu its dpad, the tuning menu A, B, X and Y too */
+    internal val menuKeys = with(controller1) { MenuKeys(dpadUp, dpadDown, dpadLeft, dpadRight, a, b, x, y) }
 
     /** The battery, read through the hubs a few times a second */
     val battery = BatteryMonitor({ hardwareMap.voltageSensor.toList() }, runner.telemetry)
@@ -76,6 +87,29 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
         override fun getValue(thisRef: CoroutineOpMode, property: KProperty<*>): R = robot
             ?: error("${property.name} is created at INIT: use it from onInit or onStart on, not while the opmode is created")
     }
+
+    private val choices = Choices()
+
+    /**
+     * A choice the drivers pick on the Driver Station during INIT, like the starting pose or the autonomous routine. The
+     * property's value is the picked option's:
+     * ```
+     * val start by choice("near goal" to NEAR_GOAL, "far" to FAR)
+     * val routine by choice<suspend () -> Unit>("preload" to { scorePreload() }, "3 cycles" to { cycles(3) })
+     * ```
+     * INIT shows a line for each choice: gamepad 1's dpad up and down choose one, left and right change it (see
+     * [ChoiceMenu]). START takes what is picked; until then, code in [onInit] sees each pick as it changes.
+     *
+     * The pick is remembered on the robot by the choice's name, through restarts and power cycles: the next run starts
+     * with it, and so do other opmodes with a choice of that name, like TeleOp's `alliance` after autonomous. With
+     * [remember] off, the choice starts at its first option every run.
+     */
+    protected fun <T> choice(vararg options: Pair<String, T>, remember: Boolean = true): PropertyDelegateProvider<Any?, ReadOnlyProperty<Any?, T>> =
+        choices.choice(*options, remember = remember)
+
+    /** A [choice] of values named the way the Driver Station shows them: `val alliance by choice(Alliance.RED, Alliance.BLUE)` */
+    protected fun <T> choice(vararg options: T, remember: Boolean = true): PropertyDelegateProvider<Any?, ReadOnlyProperty<Any?, T>> =
+        choices.choice(*options, remember = remember)
 
     private val loopTimer = LoopTimer(runner.telemetry)
 
@@ -127,16 +161,23 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
             val batteryWarning = listOfNotNull(battery.warning())
             batteryWarning.forEach { RobotLog.ww(LOG_TAG, "%s", it) }
 
-            runner.init { onInit() }
+            val remembered = RememberedChoices.onRobot()
+            if (choices.all.isNotEmpty()) recallChoices(remembered)
+            runner.init {
+                if (choices.all.isNotEmpty()) launch { ChoiceMenu(choices, menuKeys, runner.telemetry) { rememberChoices(remembered) }.run() }
+                onInit()
+            }
             // Components added their reads in init()
             deviceReader.start()
             // Components report their warnings while they initialize, and they are logged then
             val problems = configProblems + runner.robot?.warnings.orEmpty() + batteryWarning
-            while (opModeInInit()) pace { loopOnce(hubs, problems) }
+            while (opModeInInit()) pace { loopOnce(hubs, problems, started = false) }
 
             if (opModeIsActive()) {
+                if (choices.all.isNotEmpty()) log("Choices: $choices")
+                loopTimer.startOver()
                 runner.start { onStart() }
-                while (opModeIsActive()) pace { loopOnce(hubs, emptyList()) }
+                while (opModeIsActive()) pace { loopOnce(hubs, emptyList(), started = true) }
             }
         } finally {
             LiveTelemetry.running = false
@@ -151,20 +192,41 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
         }
     }
 
+    // Remembered picks that can't be read, or picks that can't be kept, are logged rather than failing the opmode
+    private fun recallChoices(remembered: RememberedChoices) {
+        try {
+            choices.recall(remembered.read())
+        } catch (e: Exception) {
+            RobotLog.ww(LOG_TAG, "Couldn't read the remembered choices: %s", e.toString())
+        }
+    }
+
+    private fun rememberChoices(remembered: RememberedChoices) {
+        try {
+            remembered.remember(choices.toRemember())
+        } catch (e: Exception) {
+            RobotLog.ww(LOG_TAG, "Couldn't remember the choices: %s", e.toString())
+        }
+    }
+
     /**
-     * One loop; [header] lines go first on the Driver Station. Only loops that collect lines touch the SDK's
-     * telemetry, which itself sends to the Driver Station at most every 250 ms.
+     * One loop; [warnings] go first on the Driver Station, after lines shown at the top like the choices, then how long
+     * loops take and the battery, once [started]. Only loops that collect lines touch the SDK's telemetry, which itself
+     * sends to the Driver Station at most every 250 ms.
      */
-    private fun loopOnce(hubs: List<LynxModule>, header: List<String>) {
+    private fun loopOnce(hubs: List<LynxModule>, warnings: List<String>, started: Boolean) {
         val report = runner.telemetry
         loopTimer.loopStarted(runtime.elapsed)
         report.startLoop()
         for (i in hubs.indices) hubs[i].clearBulkCache()
         val readsOverBudget = deviceReader.checkBudget(readerSettings.budget) { RobotLog.ww(LOG_TAG, "%s", it) }
         if (report.isCollecting) {
-            header.forEach { report.show(it) }
-            if (readsOverBudget != null) report.show(readsOverBudget)
-            loopTimer.report()
+            warnings.forEach { report.show("⚠ $it") }
+            if (readsOverBudget != null) report.show("⚠ $readsOverBudget")
+            if (started) {
+                loopTimer.report()
+                battery.report()
+            }
             if (report.isProfiling) {
                 memory.report()
                 deviceReader.report(report::graph)

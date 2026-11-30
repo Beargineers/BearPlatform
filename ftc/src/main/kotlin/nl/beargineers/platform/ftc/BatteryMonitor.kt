@@ -37,7 +37,7 @@ class BatteryMonitor(
     private val start = timeSource.markNow()
     private var lastRead: Duration? = null
 
-    /** Called every loop: reads the sensors when it's time, and shows the voltage */
+    /** Called every loop: reads the sensors when it's time */
     fun update() {
         val now = start.elapsedNow()
         val last = lastRead
@@ -50,13 +50,17 @@ class BatteryMonitor(
                 telemetry.graph("battery", volts)
             }
         }
+    }
+
+    /** Shows the voltage and the lowest on the Driver Station; the opmode does after START */
+    fun report() {
         telemetry.show("Battery") { voltage?.let { "${volts(it)}, lowest ${volts(lowest!!)}" } ?: "no reading" }
     }
 
-    /** What INIT should warn about the battery, if anything */
+    /** What INIT should warn about the battery, if anything, in a line: below [low] or without a reading */
     fun warning(): String? {
-        val volts = voltage ?: return "Battery: no voltage reading. Is the battery connected and switched on?"
-        return if (volts < low) "Battery at ${volts(volts)}, below battery.low = ${volts(low)}: charge or swap it" else null
+        val volts = voltage ?: return "Battery: no reading. Is it connected and on?"
+        return if (volts < low) "Battery at ${volts(volts)}: charge or swap it" else null
     }
 
     /** Logs the lowest reading; the opmode calls it at the end */

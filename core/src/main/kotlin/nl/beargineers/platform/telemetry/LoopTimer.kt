@@ -33,6 +33,11 @@ class LoopTimer(private val telemetry: RobotTelemetry) {
         val average = total.toDouble(DurationUnit.MILLISECONDS) / loops
         val longestMs = longest.toDouble(DurationUnit.MILLISECONDS)
         telemetry.show("Loop") { String.format(Locale.US, "%.1f ms average, %.1f ms longest", average, longestMs) }
+        startOver()
+    }
+
+    /** Forgets the loops so far, like INIT's at START, which nobody needs to see */
+    fun startOver() {
         loops = 0
         total = Duration.ZERO
         longest = Duration.ZERO

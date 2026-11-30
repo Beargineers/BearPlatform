@@ -10,6 +10,7 @@ import nl.beargineers.platform.config.Config
 import nl.beargineers.platform.config.ConfigScope
 import nl.beargineers.platform.config.config
 import nl.beargineers.platform.input.Controls
+import nl.beargineers.platform.menu.MenuKeys
 import nl.beargineers.platform.units.Distance
 import nl.beargineers.platform.units.cm
 import kotlin.test.BeforeTest

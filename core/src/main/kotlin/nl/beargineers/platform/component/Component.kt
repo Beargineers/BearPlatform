@@ -76,7 +76,8 @@ abstract class Component : ConfigScope {
 
     /**
      * Reports a problem that doesn't stop the robot but should be fixed, like a doubtful hardware setting.
-     * The opmode shows it on the Driver Station during INIT, and it goes to the log.
+     * The opmode shows it on the Driver Station during INIT, and it goes to the log. Keep it to a short line: the
+     * Driver Station has little room before START, and the drivers' choices come first.
      */
     protected fun warn(message: String) {
         val warning = "${path.ifEmpty { name }}: $message"

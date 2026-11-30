@@ -132,8 +132,9 @@ class DeviceReaderTest {
         }
         runFor(1000)
         val warning = check()!!
-        assertTrue(warning.startsWith("Device reads take 50% of the time, over the budget of 45%: localizer 40%, ball 10%."), warning)
-        assertEquals(listOf(warning), logged)
+        assertEquals("Device reads take 50%, over 45%: localizer, ball", warning)
+        assertEquals(1, logged.size)
+        assertTrue(logged[0].startsWith("Device reads take 50% of the time, over the budget of 45%: localizer 40%, ball 10%. Each"), logged[0])
         runFor(500)
         assertEquals(warning, reader.checkBudget(80.0), "within a second, what the last check found")
 
@@ -146,7 +147,7 @@ class DeviceReaderTest {
             runFor(1000)
             check()
         }
-        assertTrue(check()!!.startsWith("Device reads take 60%"))
+        assertEquals("Device reads take 60%, over 45%: localizer, ball", check())
         assertEquals(2, logged.size, "logged again: clearly worse")
 
         localizerMs = 2
@@ -166,8 +167,7 @@ class DeviceReaderTest {
         runFor(1000)
         reader.checkBudget(45.0)
         runFor(1000)
-        val warning = reader.checkBudget(45.0)!!
-        assertTrue(warning.startsWith("Device reads take 50% of the time, over the budget of 45%: localizer 40%, ball 10%."), warning)
+        assertEquals("Device reads take 50%, over 45%: localizer, ball", reader.checkBudget(45.0))
     }
 
     @Test

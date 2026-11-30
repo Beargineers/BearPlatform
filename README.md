@@ -171,6 +171,8 @@ or add `includeBuild('../BearPlatform')` to the robot project's `settings.gradle
     5. tank drives: an FTC `TankDrive` for `TankDrivetrain`, and field-centric driving for it, which has to turn the
        robot toward where the stick points before driving there
     6. ~~the manual at beargineers.nl/platform~~
+    7. ~~choices in INIT: the alliance, starting pose and routine on the Driver Station's dpad, remembered on the
+       robot~~
 
 ### Releasing
 

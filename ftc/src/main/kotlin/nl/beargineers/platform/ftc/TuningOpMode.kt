@@ -7,7 +7,6 @@ import nl.beargineers.platform.config.ConfigText
 import nl.beargineers.platform.drive.OmniDrivetrain
 import nl.beargineers.platform.drive.TankDrivetrain
 import nl.beargineers.platform.runtime.everyTick
-import nl.beargineers.platform.tuning.MenuKeys
 import nl.beargineers.platform.tuning.TuningMenu
 import nl.beargineers.platform.tuning.TuningSession
 
@@ -49,8 +48,7 @@ open class TuningOpMode(create: (FtcHost) -> Robot) : CoroutineOpMode() {
             tank != null -> everyTick { tank.driveWith(controller1.leftStick.y, controller1.rightStick.y) }
         }
 
-        val keys = with(controller1) { MenuKeys(dpadUp, dpadDown, dpadLeft, dpadRight, a, b, x, y) }
-        TuningMenu(session, keys).run()
+        TuningMenu(session, menuKeys).run()
     }
 
     private companion object {

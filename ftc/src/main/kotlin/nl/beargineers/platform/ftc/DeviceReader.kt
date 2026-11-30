@@ -152,10 +152,11 @@ class DeviceReader internal constructor(private val nanoTime: () -> Long = Syste
 
     /**
      * Checks once a second what share of the time the reads took, and returns null when what lasted the last few
-     * seconds was at most [budgetPercent], and otherwise what to tell the robot's programmers, naming the reads that
-     * took the most. A slow read now and then, like a 2m distance sensor's first, doesn't count: only what every one
-     * of those seconds took. Between checks, returns what the last one found. Gives [log] the first warning, and later
-     * ones only when the reads take clearly more than in any warning before, so the log isn't flooded.
+     * seconds was at most [budgetPercent], and otherwise a line for the Driver Station naming the reads that took the
+     * most. A slow read now and then, like a 2m distance sensor's first, doesn't count: only what every one of those
+     * seconds took. Between checks, returns what the last one found. Gives [log] the first warning, with what to do
+     * about it, and later ones only when the reads take clearly more than in any warning before, so the log isn't
+     * flooded.
      */
     internal fun checkBudget(budgetPercent: Double, log: (String) -> Unit = {}): String? {
         val now = nanoTime()
@@ -168,16 +169,20 @@ class DeviceReader internal constructor(private val nanoTime: () -> Long = Syste
         // What lasted is the least busy of those seconds, and its reads; zero until there were that many
         val least = busyShares.indices.minBy { busyShares[it] }
         val busy = busyShares[least]
-        overBudget = if (busy <= budgetPercent) null else {
-            val byShare = reads.map { it.name to it.shares[least] }.filter { it.second >= 0.5 }
-                .sortedByDescending { it.second }.joinToString { (name, share) -> "$name ${percent(share)}" }
-            "Device reads take ${percent(busy)} of the time, over the budget of ${percent(budgetPercent)}: $byShare. " +
-                "Each read holds the hubs' connection that motors and other sensors need: read less often " +
-                "(readInterval), or pause what nothing needs."
+        if (busy <= budgetPercent) {
+            overBudget = null
+            return null
         }
-        if (overBudget != null && busy >= loggedBusy + 5) {
+        val biggest = reads.map { it.name to it.shares[least] }.filter { it.second >= 0.5 }.sortedByDescending { it.second }
+        overBudget = "Device reads take ${percent(busy)}, over ${percent(budgetPercent)}: ${biggest.joinToString { it.first }}"
+        if (busy >= loggedBusy + 5) {
             loggedBusy = busy
-            log(overBudget!!)
+            log(
+                "Device reads take ${percent(busy)} of the time, over the budget of ${percent(budgetPercent)}: " +
+                    biggest.joinToString { (name, share) -> "$name ${percent(share)}" } + ". Each read holds the " +
+                    "hubs' connection that motors and other sensors need: read less often (readInterval), or pause " +
+                    "what nothing needs."
+            )
         }
         return overBudget
     }

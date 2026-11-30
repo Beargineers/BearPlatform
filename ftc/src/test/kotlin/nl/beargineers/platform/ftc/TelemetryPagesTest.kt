@@ -32,6 +32,7 @@ class BatteryMonitorTest {
     private fun loop(): List<String>? {
         telemetry.startLoop()
         battery.update()
+        battery.report()
         return telemetry.finishLoop()
     }
 
@@ -69,12 +70,12 @@ class BatteryMonitorTest {
         assertNull(battery.warning())
 
         Config.load("battery.low = 12.8")
-        assertEquals("Battery at 12.6 V, below battery.low = 12.8 V: charge or swap it", battery.warning())
+        assertEquals("Battery at 12.6 V: charge or swap it", battery.warning())
 
         volts = listOf(0.0)
         time += 250.milliseconds
         assertEquals(listOf("Battery: no reading"), loop())
-        assertTrue(battery.warning()!!.startsWith("Battery: no voltage reading"))
+        assertEquals("Battery: no reading. Is it connected and on?", battery.warning())
     }
 
     @Test
