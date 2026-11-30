@@ -7,9 +7,15 @@ import org.firstinspires.ftc.robotcore.external.Telemetry
 
 /**
  * Runs [opMode] the way the Robot Controller app does: its code on a thread of its own, from [init], with [start] and
- * [stop] pressed from outside. Those set the flags the SDK's own [LinearOpMode] checks, as the app does.
+ * [stop] pressed from outside. Those set the flags the SDK's own [LinearOpMode] checks, as the app does. It reads
+ * [gamepads] 1 and 2.
  */
-internal class OpModeRun(private val opMode: LinearOpMode, private val hardware: HardwareMap, private val screen: DriverStationScreen) {
+internal class OpModeRun(
+    private val opMode: LinearOpMode,
+    private val hardware: HardwareMap,
+    private val screen: DriverStationScreen,
+    private val gamepads: List<Gamepad> = listOf(Gamepad(), Gamepad()),
+) {
     private val thread = Thread(::run, "opmode")
 
     /** What the opmode threw, if it failed */
@@ -24,8 +30,8 @@ internal class OpModeRun(private val opMode: LinearOpMode, private val hardware:
     fun init() {
         opMode.hardwareMap = hardware
         opMode.telemetry = screen.telemetry
-        opMode.gamepad1 = Gamepad()
-        opMode.gamepad2 = Gamepad()
+        opMode.gamepad1 = gamepads[0]
+        opMode.gamepad2 = gamepads[1]
         thread.start()
     }
 

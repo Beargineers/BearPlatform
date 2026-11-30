@@ -28,6 +28,11 @@ internal class SimulatorPages(config: RobotConfig, log: (String) -> Unit) {
         WebPages.registerPages(manager, config, log)
     }
 
+    /** Serves [handler] at [path] too, like the simulator's Driver Station page */
+    fun register(path: String, handler: WebHandler) {
+        handlers[path] = handler
+    }
+
     /** Serves the pages on the first free port from [port] on, of a few; returns the port, or null if none was free */
     fun start(port: Int): Int? {
         for (candidate in port until port + PORTS_TO_TRY) {

@@ -17,15 +17,16 @@ import java.io.File
 import javax.inject.Inject
 
 /**
- * Runs an opmode of the module on this computer, on a simulated robot: `--opmode="Auto"`, its name on the Driver
- * Station. Without it, lists the module's opmodes. The opmode's own code runs, outside Android, the way the module's
- * unit tests do; BearPlatform's simulator stands in for the robot (see `nl.beargineers.platform.ftc.sim.Simulator`).
- * While it runs, the robot's graphs and settings pages are at http://localhost:8080/bear/graphs.
+ * Runs the module's opmodes on this computer, on a simulated robot: a Driver Station in the browser, at
+ * http://localhost:8080/bear/driverstation, until the task is stopped; or with `--opmode="Auto"`, its name on the
+ * Driver Station, that one opmode, and ends. The opmodes' own code runs, outside Android, the way the module's unit
+ * tests do; BearPlatform's simulator stands in for the robot (see `nl.beargineers.platform.ftc.sim.Simulator`). The
+ * robot's graphs and settings pages are there too.
  */
 abstract class Simulate : DefaultTask() {
     @get:Input
     @get:Optional
-    @get:Option(option = "opmode", description = "The opmode to run, by its name on the Driver Station; without it, lists them")
+    @get:Option(option = "opmode", description = "The opmode to run, by its name on the Driver Station; without it, a Driver Station in the browser")
     abstract val opMode: Property<String>
 
     @get:Input

@@ -26,6 +26,9 @@ internal interface RobotEnvironment {
     /** Scopes of settings that only code running elsewhere uses, which config doesn't report as unused here */
     val settingsElsewhere: Set<String>
 
+    /** Where a Driver Station page is, among the robot's pages: the simulator's; null on the Control Hub */
+    val driverStationPage: String? get() = null
+
     fun info(message: String)
 
     fun warn(message: String)

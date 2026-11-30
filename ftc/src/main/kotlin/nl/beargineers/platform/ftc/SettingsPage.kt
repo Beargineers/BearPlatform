@@ -126,10 +126,12 @@ internal object SettingsPage {
         }
     }
 
-    /** Links between the robot's pages, with the current one, at [path], not linked */
-    fun nav(path: String): String = listOf(PATH to "Config", GraphsPage.PATH to "Graphs").joinToString(
-        " · ", "<p class=\"muted\">", "</p>"
-    ) { (target, title) -> if (target == path) "<strong>$title</strong>" else "<a href=\"$target\">$title</a>" }
+    /** Links between the robot's pages, with the current one, at [path], not linked; in the simulator, its Driver Station too */
+    fun nav(path: String): String =
+        (listOfNotNull(RobotEnvironment.current.driverStationPage?.let { it to "Driver Station" }) + listOf(PATH to "Config", GraphsPage.PATH to "Graphs"))
+            .joinToString(" · ", "<p class=\"muted\">", "</p>") { (target, title) ->
+                if (target == path) "<strong>$title</strong>" else "<a href=\"$target\">$title</a>"
+            }
 
     fun escape(text: String): String = text
         .replace("&", "&amp;")

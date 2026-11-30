@@ -106,12 +106,7 @@ internal object GraphsPage {
         |.chart-head { display: flex; justify-content: space-between; font-size: 13px; }
         |.chart-head .value { font-family: ui-monospace, Menlo, monospace; }
         |canvas { display: block; width: 100%; height: 110px; border: 1px solid var(--line); border-radius: 6px; }
-        |#lines { font: 13px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; margin: 0; }
-        |#top { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 10px 0; }
-        |#field { width: min(100%, 420px); height: auto; aspect-ratio: 1 / 1; border: none; }
-        |#field[hidden] { display: none; }
-        |#station { flex: 1 1 280px; min-width: 0; }
-        |#station h2 { margin-top: 0; }
+        |$FIELD_STYLE
         |.result { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
         |.result h3 { margin: 0 0 6px; font-size: 14px; }
         |.result table { border-collapse: collapse; font-size: 13px; }
@@ -211,6 +206,147 @@ internal object GraphsPage {
         append('"')
     }
 
+    /** The field view next to the Driver Station lines, `#field` and `#lines` in `#top`: for this page and the Driver Station page */
+    internal const val FIELD_STYLE = "#lines { font: 13px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; margin: 0; }\n" +
+        "#top { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 10px 0; }\n" +
+        "#field { width: min(100%, 420px); height: auto; aspect-ratio: 1 / 1; border: none; }\n" +
+        "#field[hidden] { display: none; }\n" +
+        "#station { flex: 1 1 280px; min-width: 0; }\n" +
+        "#station h2 { margin-top: 0; }"
+
+    /**
+     * Draws the field view, `drawField(canvas, field, track, now, span)`, from what [fieldJson] says: for this page, and
+     * the simulator's Driver Station page
+     */
+    internal val FIELD_SCRIPT = """
+// Field directions as the audience sees them: [to the right, away from the audience]
+const DIRECTIONS = {
+  AWAY_FROM_AUDIENCE: [0, 1], TOWARD_AUDIENCE: [0, -1], AUDIENCE_LEFT: [-1, 0], AUDIENCE_RIGHT: [1, 0],
+};
+const MARK = '#e8590c';
+
+// The field as the audience sees it, the audience at the bottom, on [canvas]: tiles, the robot's [track] of
+// [time, x, y] for the last [span] seconds before [now], where it drives to, the marks, and the robot
+function drawField(canvas, field, track, now, span) {
+  canvas.hidden = !field;
+  if (!field) return;
+  const style = getComputedStyle(document.body);
+  const accent = style.getPropertyValue('--accent').trim();
+  const line = style.getPropertyValue('--line').trim();
+  const muted = style.getPropertyValue('--muted').trim();
+  const ratio = window.devicePixelRatio || 1;
+  const size = canvas.clientWidth;
+  canvas.width = size * ratio;
+  canvas.height = size * ratio;
+  const g = canvas.getContext('2d');
+  g.scale(ratio, ratio);
+  g.clearRect(0, 0, size, size);
+
+  // Room around the field for the tiles' names
+  const margin = 16;
+  const inner = size - 2 * margin;
+  const scale = inner / (2 * field.half);
+  const [xr, xa] = DIRECTIONS[field.xAxis] || [0, 1];
+  // +y is a quarter turn counterclockwise from +x, seen from above
+  const yr = -xa, ya = xr;
+  const at = (x, y) => [margin + inner / 2 + (x * xr + y * yr) * scale, margin + inner / 2 - (x * xa + y * ya) * scale];
+  const path = points => {
+    g.beginPath();
+    points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+  };
+
+  g.strokeStyle = line;
+  g.lineWidth = 1;
+  for (let i = 1; i < 6; i++) {
+    const p = margin + inner * i / 6;
+    path([[p, margin], [p, margin + inner]]);
+    g.stroke();
+    path([[margin, p], [margin + inner, p]]);
+    g.stroke();
+  }
+  g.strokeStyle = muted;
+  g.lineWidth = 2;
+  g.strokeRect(margin, margin, inner, inner);
+  // Columns A to F from the audience's left, rows 1 to 6 from the audience
+  g.fillStyle = muted;
+  g.font = '11px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  for (let i = 0; i < 6; i++) {
+    g.fillText('ABCDEF'[i], margin + inner * (i + 0.5) / 6, size - margin / 2);
+    g.fillText(String(i + 1), margin / 2, margin + inner * (5.5 - i) / 6);
+  }
+
+  const recent = track.filter(p => p[0] >= now - span);
+  if (recent.length > 1) {
+    g.strokeStyle = accent;
+    g.globalAlpha = 0.35;
+    g.lineWidth = 2;
+    g.beginPath();
+    recent.forEach((p, i) => {
+      const [x, y] = at(p[1], p[2]);
+      // Further than a robot drives between two readings, it was put down there: no track between
+      const jumped = i > 0 && Math.hypot(p[1] - recent[i - 1][1], p[2] - recent[i - 1][2]) > 40;
+      i > 0 && !jumped ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+
+  // The robot's outline at a pose, its front marked by a line from its center
+  function outline(pose, length, width, ghost) {
+    const r = pose.h * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+    const corner = (f, l) => at(pose.x + f * c - l * s, pose.y + f * s + l * c);
+    path([corner(length / 2, width / 2), corner(length / 2, -width / 2), corner(-length / 2, -width / 2), corner(-length / 2, width / 2)]);
+    g.closePath();
+    g.strokeStyle = accent;
+    g.lineWidth = 2;
+    g.setLineDash(ghost ? [4, 4] : []);
+    if (!ghost) {
+      g.fillStyle = accent;
+      g.globalAlpha = 0.2;
+      g.fill();
+      g.globalAlpha = 1;
+    }
+    g.stroke();
+    path([at(pose.x, pose.y), corner(length / 2, 0)]);
+    g.stroke();
+    g.setLineDash([]);
+  }
+
+  const robot = field.robot;
+  if (field.path.length > 0) {
+    g.strokeStyle = accent;
+    g.lineWidth = 1.5;
+    g.setLineDash([6, 4]);
+    path((robot ? [robot] : []).concat(field.path).map(p => at(p.x, p.y)));
+    g.stroke();
+    g.setLineDash([]);
+    const last = field.path[field.path.length - 1];
+    if (robot) outline(last, robot.length, robot.width, true);
+  }
+
+  g.textAlign = 'left';
+  for (const m of field.marks) {
+    const [x, y] = at(m.x, m.y);
+    g.fillStyle = MARK;
+    g.strokeStyle = MARK;
+    g.beginPath();
+    g.arc(x, y, 4, 0, 2 * Math.PI);
+    g.fill();
+    if (m.h !== null) {
+      const r = m.h * Math.PI / 180;
+      path([[x, y], at(m.x + Math.cos(r) * 15 / scale, m.y + Math.sin(r) * 15 / scale)]);
+      g.lineWidth = 2;
+      g.stroke();
+    }
+    g.fillText(m.label, x + 7, y - 7);
+  }
+
+  if (robot) outline(robot, robot.length, robot.width, false);
+}
+    """.trimIndent()
+
     private val SCRIPT = """
         const chartsEl = document.getElementById('charts');
         const linesEl = document.getElementById('lines');
@@ -302,128 +438,6 @@ internal object GraphsPage {
             points.forEach((p, i) => i ? g.lineTo(x(p[0]), y(p[1])) : g.moveTo(x(p[0]), y(p[1])));
             g.stroke();
           }
-        }
-
-        // Field directions as the audience sees them: [to the right, away from the audience]
-        const DIRECTIONS = {
-          AWAY_FROM_AUDIENCE: [0, 1], TOWARD_AUDIENCE: [0, -1], AUDIENCE_LEFT: [-1, 0], AUDIENCE_RIGHT: [1, 0],
-        };
-        const MARK = '#e8590c';
-
-        // The field as the audience sees it, the audience at the bottom: tiles, the robot's track, where it drives to,
-        // the marks, and the robot
-        function drawField() {
-          fieldEl.hidden = !field;
-          if (!field) return;
-          const style = getComputedStyle(document.body);
-          const accent = style.getPropertyValue('--accent').trim();
-          const line = style.getPropertyValue('--line').trim();
-          const muted = style.getPropertyValue('--muted').trim();
-          const ratio = window.devicePixelRatio || 1;
-          const size = fieldEl.clientWidth;
-          fieldEl.width = size * ratio;
-          fieldEl.height = size * ratio;
-          const g = fieldEl.getContext('2d');
-          g.scale(ratio, ratio);
-          g.clearRect(0, 0, size, size);
-
-          // Room around the field for the tiles' names
-          const margin = 16;
-          const inner = size - 2 * margin;
-          const scale = inner / (2 * field.half);
-          const [xr, xa] = DIRECTIONS[field.xAxis] || [0, 1];
-          // +y is a quarter turn counterclockwise from +x, seen from above
-          const yr = -xa, ya = xr;
-          const at = (x, y) => [margin + inner / 2 + (x * xr + y * yr) * scale, margin + inner / 2 - (x * xa + y * ya) * scale];
-          const path = points => {
-            g.beginPath();
-            points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
-          };
-
-          g.strokeStyle = line;
-          g.lineWidth = 1;
-          for (let i = 1; i < 6; i++) {
-            const p = margin + inner * i / 6;
-            path([[p, margin], [p, margin + inner]]);
-            g.stroke();
-            path([[margin, p], [margin + inner, p]]);
-            g.stroke();
-          }
-          g.strokeStyle = muted;
-          g.lineWidth = 2;
-          g.strokeRect(margin, margin, inner, inner);
-          // Columns A to F from the audience's left, rows 1 to 6 from the audience
-          g.fillStyle = muted;
-          g.font = '11px system-ui, sans-serif';
-          g.textAlign = 'center';
-          g.textBaseline = 'middle';
-          for (let i = 0; i < 6; i++) {
-            g.fillText('ABCDEF'[i], margin + inner * (i + 0.5) / 6, size - margin / 2);
-            g.fillText(String(i + 1), margin / 2, margin + inner * (5.5 - i) / 6);
-          }
-
-          const span = Number(windowEl.value);
-          const recent = track.filter(p => p[0] >= now - span);
-          if (recent.length > 1) {
-            g.strokeStyle = accent;
-            g.globalAlpha = 0.35;
-            g.lineWidth = 2;
-            path(recent.map(p => at(p[1], p[2])));
-            g.stroke();
-            g.globalAlpha = 1;
-          }
-
-          // The robot's outline at a pose, its front marked by a line from its center
-          function outline(pose, length, width, ghost) {
-            const r = pose.h * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
-            const corner = (f, l) => at(pose.x + f * c - l * s, pose.y + f * s + l * c);
-            path([corner(length / 2, width / 2), corner(length / 2, -width / 2), corner(-length / 2, -width / 2), corner(-length / 2, width / 2)]);
-            g.closePath();
-            g.strokeStyle = accent;
-            g.lineWidth = 2;
-            g.setLineDash(ghost ? [4, 4] : []);
-            if (!ghost) {
-              g.fillStyle = accent;
-              g.globalAlpha = 0.2;
-              g.fill();
-              g.globalAlpha = 1;
-            }
-            g.stroke();
-            path([at(pose.x, pose.y), corner(length / 2, 0)]);
-            g.stroke();
-            g.setLineDash([]);
-          }
-
-          const robot = field.robot;
-          if (field.path.length > 0) {
-            g.strokeStyle = accent;
-            g.lineWidth = 1.5;
-            g.setLineDash([6, 4]);
-            path((robot ? [robot] : []).concat(field.path).map(p => at(p.x, p.y)));
-            g.stroke();
-            g.setLineDash([]);
-            const last = field.path[field.path.length - 1];
-            if (robot) outline(last, robot.length, robot.width, true);
-          }
-
-          g.textAlign = 'left';
-          for (const m of field.marks) {
-            const [x, y] = at(m.x, m.y);
-            g.fillStyle = MARK;
-            g.strokeStyle = MARK;
-            g.beginPath();
-            g.arc(x, y, 4, 0, 2 * Math.PI);
-            g.fill();
-            if (m.h !== null) {
-              const r = m.h * Math.PI / 180;
-              path([[x, y], at(m.x + Math.cos(r) * 15 / scale, m.y + Math.sin(r) * 15 / scale)]);
-              g.lineWidth = 2;
-              g.stroke();
-            }
-            g.fillText(m.label, x + 7, y - 7);
-          }
-
-          if (robot) outline(robot, robot.length, robot.width, false);
         }
 
         // Buttons for the commands the opmode offers; "…" while one runs
@@ -522,11 +536,11 @@ internal object GraphsPage {
           }
           if (!paused) {
             draw();
-            drawField();
+            drawField(fieldEl, field, track, now, Number(windowEl.value));
           }
           setTimeout(poll, 100);
         }
 
         poll();
-    """.trimIndent()
+    """.trimIndent() + "\n" + FIELD_SCRIPT
 }

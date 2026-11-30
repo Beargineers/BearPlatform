@@ -15,7 +15,8 @@ import java.util.Properties
  * - `pullConfig` writes the robot's config into that file: settings changed on the robot, like tuning results;
  * - `downloadMatchLogs` downloads the SDK's match logs into `matchLogs/`, and deletes them from the robot;
  * - `robotCommand --name="forward 60 cm"` starts a command the running opmode offers; without a name, it lists them;
- * - `simulate --opmode="Auto"` runs an opmode on this computer, on a simulated robot; without a name, it lists them.
+ * - `simulate` runs the opmodes on this computer, on a simulated robot, from a Driver Station in the browser;
+ *   `--opmode="Auto"` runs that one.
  *
  * They reach the robot on its WiFi. Over USB, set `bear.robot=usb` (in `gradle.properties`, or `-Pbear.robot=usb`):
  * they forward the robot's port with adb first.
@@ -57,7 +58,7 @@ class BearPlatformPlugin : Plugin<Project> {
             Simulate.letAndroidMethodsDoNothing(project)
             project.tasks.register("simulate", Simulate::class.java) { task ->
                 task.group = "robot"
-                task.description = "Runs an opmode on this computer, on a simulated robot: --opmode=\"Auto\". Lists them without --opmode."
+                task.description = "Runs the opmodes on this computer, on a simulated robot, from a Driver Station at http://localhost:8080/bear/driverstation. --opmode=\"Auto\" runs that one."
                 task.classpath.from(project.files({ (project.tasks.getByName(UNIT_TESTS) as Test).classpath }))
                 task.config.convention(extension.config)
                 task.settings.convention(project.layout.buildDirectory.dir("simulator/settings"))

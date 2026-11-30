@@ -290,7 +290,7 @@ class RobotTelemetry(
             val last = lastLogged
             if (last == null || time - last >= interval) {
                 lastLogged = time
-                logSink("Telemetry: " + finished.joinToString(" | "))
+                logSink(LINES_LOGGED + finished.joinToString(" | "))
             }
         }
         if (!html) return finished
@@ -347,12 +347,15 @@ class RobotTelemetry(
         }
     }
 
-    private companion object {
-        val MIN_SPACING = 10.milliseconds
-        const val CAPACITY = 3000
+    companion object {
+        /** How the log's copies of the Driver Station lines start, every [logInterval] */
+        const val LINES_LOGGED = "Telemetry: "
+
+        private val MIN_SPACING = 10.milliseconds
+        private const val CAPACITY = 3000
 
         /** Marks a line shown without a value */
-        val WHOLE_LINE = Any()
+        private val WHOLE_LINE = Any()
     }
 }
 

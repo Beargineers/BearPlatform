@@ -125,7 +125,7 @@ class SimulatorTest {
         assertTrue(abs(end.heading.inDegrees - 90) < 2, "ended at $end")
         val text = output.joinToString("\n")
         // The Driver Station's lines before START, from HTML back to text: the choices menu first
-        val beforeStart = text.substringAfter("INIT\n").substringBefore("\nSTART\n").lines().filter { it.startsWith("  |") }
+        val beforeStart = text.substringAfter("INIT Forward and left\n").substringBefore("\nSTART\n").lines().filter { it.startsWith("  |") }
         assertEquals("  |  ▸ Alliance: ◂ BLUE ▸", beforeStart.firstOrNull(), text)
         assertContains(beforeStart, "  | Waiting for START")
         assertContains(text, "Driving for BLUE")

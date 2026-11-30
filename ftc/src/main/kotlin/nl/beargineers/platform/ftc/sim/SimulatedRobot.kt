@@ -66,7 +66,7 @@ internal class SimulatedRobot(val clock: () -> Long = System::nanoTime) {
     /**
      * Ties the simulation to the parts of [robot], once INIT has created them: its drive moves the robot, its
      * localizer says where the robot starts, its flywheels' motors spin up as a flywheel does, and its servo axes'
-     * encoders follow their servos.
+     * encoders follow their servos. For each opmode's robot: until it moves, it stands where that opmode's code says.
      */
     fun attach(robot: Robot, hardware: SimulatedHardwareMap) {
         for (flywheel in robot.partsOf<Flywheel>()) {
@@ -83,6 +83,7 @@ internal class SimulatedRobot(val clock: () -> Long = System::nanoTime) {
             advance()
             wheels = drive?.let { listOf(it.leftFront, it.rightFront, it.leftBack, it.rightBack) }
             localizer = robot.partsOf<Localizer>().firstOrNull()
+            moved = false
         }
     }
 
