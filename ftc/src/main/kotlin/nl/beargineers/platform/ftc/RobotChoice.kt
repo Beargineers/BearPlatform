@@ -34,7 +34,7 @@ open class RobotChoice<R : Robot>(vararg robots: Pair<String, (FtcHost) -> R>) :
     /** Creates the robot of the robot configuration picked on the Driver Station */
     override fun invoke(host: FtcHost): R {
         val name = host.robotConfiguration
-            ?: error("No robot configuration is active. Pick one on the Driver Station: ${configurations.joinToString()}")
+            ?: error("No robot configuration is active. ${RobotEnvironment.current.howToPick("one")}: ${configurations.joinToString()}")
         val create = robots[name]
             ?: error("This app has no robot for the robot configuration '$name'. ${javaClass.simpleName} knows ${configurations.joinToString()}")
         return create(host)
@@ -47,7 +47,7 @@ open class RobotChoice<R : Robot>(vararg robots: Pair<String, (FtcHost) -> R>) :
     internal fun <T : R> narrow(robot: R, type: Class<T>, host: FtcHost): T {
         check(type.isInstance(robot)) {
             "This opmode is for ${type.simpleName}, and the robot configuration '${host.robotConfiguration}' is " +
-                "${robot.javaClass.simpleName}'s. Pick ${type.simpleName}'s configuration on the Driver Station"
+                "${robot.javaClass.simpleName}'s. ${RobotEnvironment.current.howToPick("${type.simpleName}'s configuration")}"
         }
         return type.cast(robot)!!
     }

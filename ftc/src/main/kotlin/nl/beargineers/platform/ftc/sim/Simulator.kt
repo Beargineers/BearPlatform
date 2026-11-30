@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp
 import nl.beargineers.platform.ftc.ConfigFiles
 import nl.beargineers.platform.ftc.FtcHost
+import nl.beargineers.platform.ftc.RobotChoice
 import nl.beargineers.platform.ftc.RobotConfig
 import nl.beargineers.platform.ftc.RobotEnvironment
 import nl.beargineers.platform.geometry.Pose
@@ -23,7 +24,8 @@ import kotlin.time.Duration.Companion.seconds
  *
  * Every device the robot's code asks for is there (see [SimulatedHardwareMap]); a mecanum drive moves the robot, and
  * the Pinpoint reports where it is (see [SimulatedRobot]). The robot's config is the module's [config], and settings
- * the robot keeps between runs, like the remembered choices, go to [settings].
+ * the robot keeps between runs, like the remembered choices, go to [settings]. With [port], the robot's web pages are
+ * served on this computer while it runs (see [SimulatorPages]).
  */
 class Simulator(
     /** The module's config file, `src/main/res/raw/config.properties` */
@@ -34,18 +36,28 @@ class Simulator(
     private val robotConfiguration: String? = null,
     /** Where it reports what happens */
     private val output: (String) -> Unit = ::println,
+    /** The port to serve the robot's web pages on, like the Control Hub's 8080, or the next free one; none without */
+    private val port: Int? = null,
 ) {
     private val started = System.nanoTime()
 
     /**
-     * Runs [opMode]: INIT, then START after [initFor], then STOP after [runFor]. Reports the log, which has the Driver
-     * Station's lines every second, the lines before START and after STOP, and where the robot ended, on the field,
-     * which it returns.
+     * Runs [opMode]: INIT, then START after [initFor], then STOP after [runFor], or never without it. Reports the log,
+     * which has the Driver Station's lines every second, the lines before START and after STOP, and where the robot
+     * ended, on the field, which it returns.
      */
-    fun run(opMode: Class<out LinearOpMode>, initFor: Duration, runFor: Duration): Pose {
+    fun run(opMode: Class<out LinearOpMode>, initFor: Duration, runFor: Duration?): Pose {
         val robot = SimulatedRobot()
         val previous = RobotEnvironment.current
-        RobotEnvironment.current = Laptop()
+        val laptop = Laptop()
+        RobotEnvironment.current = laptop
+        val pages = port?.let { first ->
+            SimulatorPages(laptop.config, laptop::info).also { pages ->
+                val served = pages.start(first)
+                output(served?.let { "The robot's pages: http://localhost:$it/bear/graphs and http://localhost:$it/bear/config" }
+                    ?: "No port from $first on was free for the robot's pages")
+            }
+        }
         try {
             val screen = DriverStationScreen()
             val instance = opMode.getDeclaredConstructor().newInstance()
@@ -77,14 +89,15 @@ class Simulator(
             run.failure?.let { output("The opmode failed: ${it.stackTraceToString().lines().take(12).joinToString("\n")}") }
             return robot.pose.also { output("The robot ended at $it") }
         } finally {
+            pages?.stop()
             RobotEnvironment.current = previous
         }
     }
 
-    /** Waits [time], doing [each] every few milliseconds; false if the opmode ended meanwhile */
-    private fun wait(time: Duration, run: OpModeRun, each: () -> Unit): Boolean {
-        val end = System.nanoTime() + time.inWholeNanoseconds
-        while (System.nanoTime() < end) {
+    /** Waits [time], or for good without it, doing [each] every few milliseconds; false if the opmode ended meanwhile */
+    private fun wait(time: Duration?, run: OpModeRun, each: () -> Unit): Boolean {
+        val end = time?.let { System.nanoTime() + it.inWholeNanoseconds }
+        while (end == null || System.nanoTime() < end) {
             each()
             if (!run.isRunning) return false
             Thread.sleep(5)
@@ -100,6 +113,7 @@ class Simulator(
     private inner class Laptop : RobotEnvironment {
         override val settings: File get() = this@Simulator.settings
         override val robotConfiguration: String? get() = this@Simulator.robotConfiguration
+        override fun howToPick(configuration: String) = "Pick $configuration with --robot"
         override val settingsElsewhere = emptySet<String>()
         override val config = RobotConfig(
             // Edits made while simulating last until the module's config file changes, as on the robot until the next install
@@ -128,6 +142,18 @@ class Simulator(
          */
         fun opModes(places: List<File>): List<OpModeEntry> = places.flatMap(::classNames).mapNotNull(::opMode).sortedBy { it.name }
 
+        /**
+         * The robot configurations the [RobotChoice] objects among the classes in [places] have robots for, as
+         * `object DecodeRobots : RobotChoice<DecodeRobot>("betaDecode" to ::BetaRobot)` has for `betaDecode`
+         */
+        fun robotConfigurations(places: List<File>): Set<String> = places.flatMap(::classNames).flatMap { className ->
+            val type = runCatching { Class.forName(className, false, Simulator::class.java.classLoader) }.getOrNull()
+                ?.takeIf { RobotChoice::class.java.isAssignableFrom(it) }
+            // A Kotlin object's one instance
+            val choice = runCatching { type?.getField("INSTANCE")?.get(null) as? RobotChoice<*> }.getOrNull()
+            choice?.configurations.orEmpty()
+        }.toSortedSet()
+
         private fun classNames(place: File): List<String> = when {
             place.isDirectory -> place.walk().filter { it.isFile && it.name.endsWith(".class") }
                 .map { it.relativeTo(place).path.removeSuffix(".class").replace(File.separatorChar, '.') }.toList()
@@ -152,18 +178,21 @@ class Simulator(
 
         /**
          * Runs an opmode from the command line, as the `simulate` task does: `--opmode=Auto`, the opmode's name on the
-         * Driver Station; `--robot=betaDecode`, the robot configuration; `--seconds=30`, how long it runs after START
-         * (30 for an autonomous, 10 for a TeleOp); `--config=` the module's config file; `--settings=` where the
-         * simulated robot keeps its settings; `--opmodes=` the folders and jars with the opmodes, separated like a
-         * classpath, by default the whole classpath. Without `--opmode`, lists the opmodes.
+         * Driver Station; `--robot=betaDecode`, the robot configuration, by default the only one the app's
+         * [RobotChoice] objects know, if there is one; `--seconds=30`, how long it runs after START (an autonomous 30, a
+         * TeleOp until the program is stopped); `--port=8080`, where the robot's pages are, or the next free port;
+         * `--config=` the module's config file; `--settings=` where the simulated robot keeps its settings; `--opmodes=`
+         * the folders and jars with the opmodes, separated like a classpath, by default the whole classpath. Without
+         * `--opmode`, lists the opmodes.
          */
         @JvmStatic
         fun main(args: Array<String>) {
             val options = args.mapNotNull { arg ->
                 arg.removePrefix("--").split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] }
             }.toMap()
-            val places = options["opmodes"] ?: System.getProperty("java.class.path").orEmpty()
-            val opModes = opModes(places.split(File.pathSeparator).filter { it.isNotEmpty() }.map(::File))
+            val places = (options["opmodes"] ?: System.getProperty("java.class.path").orEmpty())
+                .split(File.pathSeparator).filter { it.isNotEmpty() }.map(::File)
+            val opModes = opModes(places)
             val wanted = options["opmode"]
             if (wanted == null) {
                 println(if (opModes.isEmpty()) "No opmodes found" else "Opmodes:\n" + opModes.joinToString("\n") { "  $it" })
@@ -175,13 +204,25 @@ class Simulator(
                 println("No opmode called \"$wanted\". The opmodes are:\n" + opModes.joinToString("\n") { "  $it" })
                 exitProcess(1)
             }
+            // Without one picked, the only robot configuration the app has robots for, as there is no other to pick
+            val known = robotConfigurations(places)
+            val robot = options["robot"] ?: known.singleOrNull()
             val simulator = Simulator(
                 config = File(options["config"] ?: "src/main/res/raw/config.properties"),
                 settings = File(options["settings"] ?: "build/simulator/settings"),
-                robotConfiguration = options["robot"],
+                robotConfiguration = robot,
+                port = options["port"]?.toInt() ?: 8080,
             )
-            println("Simulating $entry" + (options["robot"]?.let { ", robot configuration $it" } ?: ""))
-            val runFor = options["seconds"]?.toDouble()?.seconds ?: if (entry.autonomous) 30.seconds else 10.seconds
+            println(
+                "Simulating $entry" + when {
+                    options["robot"] != null -> ", robot configuration $robot"
+                    robot != null -> ", robot configuration $robot, the only one the app has robots for"
+                    known.isNotEmpty() -> ". The app has robots for ${known.joinToString()}: pick one with --robot"
+                    else -> ""
+                },
+            )
+            val runFor = options["seconds"]?.toDouble()?.seconds ?: if (entry.autonomous) 30.seconds else null
+            if (runFor == null) println("It runs until you stop it")
             simulator.run(entry.type, initFor = 1.seconds, runFor = runFor)
             exitProcess(0)
         }

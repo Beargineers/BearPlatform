@@ -17,6 +17,9 @@ internal interface RobotEnvironment {
     /** The name of the robot configuration picked on the Driver Station; null when none is */
     val robotConfiguration: String?
 
+    /** How the drivers pick [configuration] here, like "Pick one on the Driver Station", for messages */
+    fun howToPick(configuration: String): String
+
     /** The robot's config, when it isn't the app's on the Control Hub (see [RobotConfig.onRobot]) */
     val config: RobotConfig? get() = null
 
@@ -39,6 +42,8 @@ private object ControlHub : RobotEnvironment {
 
     override val robotConfiguration: String?
         get() = runCatching { RobotConfigFileManager().activeConfig.name }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    override fun howToPick(configuration: String) = "Pick $configuration on the Driver Station"
 
     // The simulator's settings, for the robot on a laptop
     override val settingsElsewhere = setOf(SimulationSettings.SCOPE)

@@ -20,6 +20,7 @@ import javax.inject.Inject
  * Runs an opmode of the module on this computer, on a simulated robot: `--opmode="Auto"`, its name on the Driver
  * Station. Without it, lists the module's opmodes. The opmode's own code runs, outside Android, the way the module's
  * unit tests do; BearPlatform's simulator stands in for the robot (see `nl.beargineers.platform.ftc.sim.Simulator`).
+ * While it runs, the robot's graphs and settings pages are at http://localhost:8080/bear/graphs.
  */
 abstract class Simulate : DefaultTask() {
     @get:Input
@@ -29,13 +30,18 @@ abstract class Simulate : DefaultTask() {
 
     @get:Input
     @get:Optional
-    @get:Option(option = "robot", description = "The robot configuration picked on the Driver Station, like betaDecode")
+    @get:Option(option = "robot", description = "The robot configuration, as picked on the Driver Station, like betaDecode; by default the only one the app has robots for")
     abstract val robotConfiguration: Property<String>
 
     @get:Input
     @get:Optional
-    @get:Option(option = "seconds", description = "How long the opmode runs after START: 30 for an autonomous, 10 for a TeleOp")
+    @get:Option(option = "seconds", description = "How long the opmode runs after START: an autonomous 30, a TeleOp until you stop the task")
     abstract val seconds: Property<String>
+
+    @get:Input
+    @get:Optional
+    @get:Option(option = "port", description = "Where the robot's web pages are served: http://localhost:8080, or the next free port")
+    abstract val port: Property<String>
 
     /** The module's classes and everything they need, as its unit tests run them */
     @get:Classpath
@@ -74,6 +80,7 @@ abstract class Simulate : DefaultTask() {
                     opMode.orNull?.let { "--opmode=$it" },
                     robotConfiguration.orNull?.let { "--robot=$it" },
                     seconds.orNull?.let { "--seconds=$it" },
+                    port.orNull?.let { "--port=$it" },
                     "--config=${config.get().asFile}",
                     "--settings=${settings.get().asFile}",
                     "--opmodes=${opModes.joinToString(File.pathSeparator)}",

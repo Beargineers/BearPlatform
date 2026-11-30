@@ -12,6 +12,7 @@ import nl.beargineers.platform.ftc.CoroutineOpMode
 import nl.beargineers.platform.ftc.Flywheel
 import nl.beargineers.platform.ftc.MecanumDrive
 import nl.beargineers.platform.ftc.PinpointLocalizer
+import nl.beargineers.platform.ftc.RobotChoice
 import nl.beargineers.platform.ftc.ServoAxis
 import nl.beargineers.platform.geometry.Alliance
 import nl.beargineers.platform.geometry.Pose
@@ -88,6 +89,15 @@ class NotListed : CoroutineOpMode() {
     override suspend fun CoroutineScope.onStart() {}
 }
 
+object SimulatedRobots : RobotChoice<Robot>("simulatedBeta" to ::SimulatedSquareRobot)
+
+@TeleOp(name = "Either robot")
+class EitherRobot : CoroutineOpMode() {
+    private val robot by robot(SimulatedRobots)
+
+    override suspend fun CoroutineScope.onStart() {}
+}
+
 class SimulatorTest {
     private val directory = Files.createTempDirectory("bear-simulator").toFile()
     private val config = File(directory, "config.properties").apply {
@@ -131,6 +141,20 @@ class SimulatorTest {
         assertTrue(Regex("Table arrived: true, at 9\\d\\.\\d°").containsMatchIn(text), text)
         // The motors' encoders move, so the platform doesn't stop them as stuck
         assertTrue("Stopped" !in text, text)
+    }
+
+    @Test
+    fun theRobotConfigurationsAreTheOnesTheAppHasRobotsFor() {
+        val classes = File(SimulatedRobots::class.java.protectionDomain!!.codeSource.location.toURI())
+
+        assertContains(Simulator.robotConfigurations(listOf(classes)), "simulatedBeta")
+    }
+
+    @Test
+    fun withoutARobotConfigurationTheOpModeSaysHowToPickOne() {
+        simulator.run(EitherRobot::class.java, initFor = 100.milliseconds, runFor = 1.seconds)
+
+        assertContains(output.joinToString("\n"), "No robot configuration is active. Pick one with --robot: simulatedBeta")
     }
 
     @Test
