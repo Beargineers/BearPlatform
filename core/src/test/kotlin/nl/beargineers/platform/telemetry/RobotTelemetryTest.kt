@@ -5,6 +5,7 @@ import nl.beargineers.platform.component.Robot
 import nl.beargineers.platform.component.RobotHost
 import nl.beargineers.platform.component.RobotRunner
 import nl.beargineers.platform.config.Config
+import nl.beargineers.platform.geometry.Alliance
 import nl.beargineers.platform.units.degrees
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -77,6 +78,38 @@ class RobotTelemetryTest {
         telemetry.show("Battery", "12.5 V")
         telemetry.showAtTop("Alliance: BLUE")
         assertEquals(listOf("Alliance: BLUE", "Battery: 12.5 V"), telemetry.finishLoop())
+    }
+
+    @Test
+    fun styledLinesAreHtmlOnlyForTheDriverStation() {
+        telemetry.startLoop()
+        telemetry.show(Styled.colored("⚠ Battery at 11.8 V: charge or swap it", Styled.WARNING))
+        telemetry.showAtTop(Styled.plain(" ▸ ") + Styled.bold("Alliance") + ": ◂ RED ▸")
+        telemetry.show("Gap", "<1 cm & closing")
+        telemetry.show("    indented")
+        telemetry.show("Our alliance", Alliance.BLUE)
+        assertEquals(
+            listOf(
+                "&nbsp;▸ <b>Alliance</b>: ◂ RED ▸",
+                "<font color=\"#FFC107\">⚠ Battery at 11.8 V: charge or swap it</font>",
+                "Gap: &lt;1 cm &amp; closing",
+                "&nbsp;&nbsp;&nbsp; indented",
+                "Our alliance: <font color=\"#448AFF\">BLUE</font>",
+            ),
+            telemetry.finishLoop(html = true),
+        )
+        // The log and the graphs page get the plain text
+        assertEquals(
+            listOf(
+                " ▸ Alliance: ◂ RED ▸",
+                "⚠ Battery at 11.8 V: charge or swap it",
+                "Gap: <1 cm & closing",
+                "    indented",
+                "Our alliance: BLUE",
+            ),
+            telemetry.lines,
+        )
+        assertEquals("Telemetry: " + telemetry.lines.joinToString(" | "), logged.last())
     }
 
     @Test

@@ -142,6 +142,18 @@ class ChoicesTest {
     }
 
     @Test
+    fun theChosenLineIsBoldAndTheAllianceInItsColorOnTheDriverStation() {
+        startMenu()
+        time += 100.milliseconds
+        runner.telemetry.startLoop()
+        runner.tick()
+        assertEquals(
+            listOf("&nbsp;▸ <b>Alliance</b>: ◂ <font color=\"#FF5252\">RED</font>&nbsp;▸", "&nbsp;&nbsp;&nbsp; Start: near goal"),
+            runner.telemetry.finishLoop(html = true)!!.take(2),
+        )
+    }
+
+    @Test
     fun theMenuLeavesTheOtherKeysToTheOpMode() {
         startMenu()
         press("a")

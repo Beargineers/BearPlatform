@@ -2,6 +2,7 @@ package nl.beargineers.platform.telemetry
 
 import nl.beargineers.platform.config.ConfigScope
 import nl.beargineers.platform.config.config
+import nl.beargineers.platform.geometry.Alliance
 import java.util.Locale
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -26,6 +27,12 @@ class RobotTelemetry(
 
     /** How often lines are collected for the Driver Station and the graphs page */
     val updateInterval by config(100.milliseconds)
+
+    /**
+     * Whether the Driver Station shows lines with bold and colors (see [Styled]), like warnings in amber, as HTML. Off,
+     * it shows them as plain text. The opmode reads it at INIT.
+     */
+    val html by config(true)
 
     /**
      * How often the Driver Station lines are also written to the log, so match logs show what the drivers saw.
@@ -151,14 +158,24 @@ class RobotTelemetry(
         values += WHOLE_LINE
     }
 
+    /** Shows a line with bold or colors on the Driver Station, for this loop; the log and graphs page get it plain */
+    fun show(line: Styled) {
+        if (!isCollecting) return
+        labels += line.text
+        values += StyledLine(line.html)
+    }
+
     /**
      * Shows a line above all others, for this loop: for what the drivers act on, like a menu, which then stays in its
      * place however many lines come after it. Lines shown at the top keep the order they were shown in.
      */
-    fun showAtTop(line: String) {
+    fun showAtTop(line: String) = showAtTop(Styled.plain(line))
+
+    /** Shows a line with bold or colors above all others, for this loop; see [showAtTop] */
+    fun showAtTop(line: Styled) {
         if (!isCollecting) return
-        labels.add(topLines, line)
-        values.add(topLines, WHOLE_LINE)
+        labels.add(topLines, line.text)
+        values.add(topLines, StyledLine(line.html))
         topLines++
     }
 
@@ -216,13 +233,13 @@ class RobotTelemetry(
 
     /**
      * Ends the loop. If it collected lines, they become [lines], go to the log if [logInterval] has passed, and are
-     * returned for the host to publish; otherwise returns null.
+     * returned for the host to publish, as the Driver Station's HTML when [html] (see [Styled]); otherwise returns null.
      */
-    fun finishLoop(): List<String>? {
+    fun finishLoop(html: Boolean = false): List<String>? {
         if (!isCollecting) return null
         val finished = labels.indices.map { i ->
             val value = values[i]
-            if (value === WHOLE_LINE) labels[i] else "${labels[i]}: ${formatValue(value)}"
+            if (value === WHOLE_LINE || value is StyledLine) labels[i] else "${labels[i]}: ${formatValue(value)}"
         }
         lines = finished
 
@@ -235,8 +252,19 @@ class RobotTelemetry(
                 logSink("Telemetry: " + finished.joinToString(" | "))
             }
         }
-        return finished
+        if (!html) return finished
+        return finished.indices.map { i ->
+            when (val value = values[i]) {
+                is StyledLine -> value.html
+                // In its color
+                is Alliance -> Styled.escape("${labels[i]}: ") + Styled.value(value).html
+                else -> Styled.escape(finished[i])
+            }
+        }
     }
+
+    /** What a line shown with bold or colors is on the Driver Station */
+    private class StyledLine(val html: String)
 
     /** Samples recorded after sequence number [seq], by name */
     fun samplesSince(seq: Long): GraphSamples = synchronized(series) {

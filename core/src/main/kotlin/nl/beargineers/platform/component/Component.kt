@@ -5,6 +5,7 @@ import nl.beargineers.platform.config.ConfigScope
 import nl.beargineers.platform.runtime.ExclusiveResource
 import nl.beargineers.platform.runtime.LoopRuntime
 import nl.beargineers.platform.telemetry.RobotTelemetry
+import nl.beargineers.platform.telemetry.Styled
 import nl.beargineers.platform.tuning.Tuning
 import nl.beargineers.platform.tuning.TuningRun
 import nl.beargineers.platform.tuning.TuningSetting
@@ -90,6 +91,9 @@ abstract class Component : ConfigScope {
      * every few loops; in the others this does nothing, and [value] is never turned into text.
      */
     fun show(label: String, value: Any?) = telemetry.show(label, value)
+
+    /** Shows a line with bold or colors on the Driver Station, for this loop; see [Styled] */
+    fun show(line: Styled) = telemetry.show(line)
 
     /** Shows "label: value", computing the value only in loops that collect lines: for values expensive to make */
     inline fun show(label: String, value: () -> Any?) = robot.host.runner.telemetry.show(label, value)

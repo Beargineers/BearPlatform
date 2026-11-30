@@ -2,6 +2,7 @@ package nl.beargineers.platform.menu
 
 import nl.beargineers.platform.runtime.nextTick
 import nl.beargineers.platform.telemetry.RobotTelemetry
+import nl.beargineers.platform.telemetry.Styled
 import nl.beargineers.platform.telemetry.formatValue
 import kotlin.properties.PropertyDelegateProvider
 import kotlin.properties.ReadOnlyProperty
@@ -135,7 +136,10 @@ class ChoiceMenu(
         val all = choices.all
         if (all.isEmpty()) return
         lines.react(keys, all.size) { line, by -> change(all[line], by) }
-        all.forEachIndexed { i, choice -> telemetry.showAtTop(lines.line(i, choice.label, choice.picked)) }
+        all.forEachIndexed { i, choice ->
+            // The picked option's name, in its value's color if it has one, like an alliance's
+            telemetry.showAtTop(lines.line(i, choice.label, Styled.value(choice.value, choice.picked)))
+        }
     }
 
     /** Picks the option [by] steps from the picked one; the first and the last stay as they are */

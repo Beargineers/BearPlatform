@@ -1,6 +1,9 @@
 package nl.beargineers.platform.menu
 
 import nl.beargineers.platform.input.Button
+import nl.beargineers.platform.telemetry.Styled
+import nl.beargineers.platform.telemetry.Styled.Companion.bold
+import nl.beargineers.platform.telemetry.Styled.Companion.plain
 
 /**
  * The keys the Driver Station's menus read: on an FTC gamepad, the dpad, A, B, X and Y. The INIT menu of choices
@@ -52,7 +55,10 @@ internal class ValueLines {
         cursor = 0
     }
 
-    /** The line "label: value", marked on the chosen line: ` ▸ label: ◂ value ▸` */
-    fun line(index: Int, label: String, value: String): String =
-        if (index == cursor) " ▸ $label: ◂ $value ▸" else "    $label: $value"
+    /** The line "label: value", marked on the chosen line, whose label is bold: ` ▸ label: ◂ value ▸` */
+    fun line(index: Int, label: String, value: String): Styled = line(index, label, plain(value))
+
+    /** The line "label: value", with the value's own colors, like an alliance's */
+    fun line(index: Int, label: String, value: Styled): Styled =
+        if (index == cursor) plain(" ▸ ") + bold(label) + ": ◂ " + value + " ▸" else plain("    $label: ") + value
 }

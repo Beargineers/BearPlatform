@@ -18,6 +18,8 @@ import nl.beargineers.platform.menu.Choices
 import nl.beargineers.platform.menu.MenuKeys
 import nl.beargineers.platform.runtime.LoopRuntime
 import nl.beargineers.platform.telemetry.LoopTimer
+import nl.beargineers.platform.telemetry.Styled
+import org.firstinspires.ftc.robotcore.external.Telemetry
 import kotlin.time.DurationUnit
 import kotlin.properties.PropertyDelegateProvider
 import kotlin.properties.ReadOnlyProperty
@@ -35,8 +37,9 @@ import kotlin.time.Duration
  *
  * INIT loads the robot's config (see [RobotConfig]) and fails if a value can't be read. Other config problems,
  * like keys nothing uses, warnings of the robot's components, and a low battery are shown on the Driver Station
- * until START, a line each marked ⚠, below the choices; the log tells more. Device reads taking more of the time than
- * `reader.budget` are shown while they do. How long loops take and the battery's voltage are shown from START.
+ * until START, a line each marked ⚠ in amber, below the choices; the log tells more. Device reads taking more of the
+ * time than `reader.budget` are shown while they do. How long loops take and the battery's voltage are shown from
+ * START.
  *
  * Every loop reads the gamepads and all hub sensors (in one bulk read), updates the robot's components,
  * runs coroutines, and sends what they [show] to the Driver Station and the robot's graphs page.
@@ -125,6 +128,9 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
     /** Shows a line on the Driver Station and the robot's graphs page, for this loop */
     fun show(line: String) = runner.telemetry.show(line)
 
+    /** Shows a line with bold or colors on the Driver Station, for this loop; see [Styled] */
+    fun show(line: Styled) = runner.telemetry.show(line)
+
     /** Records [value] under [name] for the live graphs on the robot's web page */
     fun graph(name: String, value: Double) = runner.telemetry.graph(name, value)
 
@@ -156,6 +162,8 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
             RobotConfig.onRobot(hardwareMap.appContext).loadForOpMode()
             val configProblems = Config.problems().map { "Config: $it" }
             configProblems.forEach { RobotLog.ww(LOG_TAG, "%s", it) }
+            html = runner.telemetry.html
+            telemetry.setDisplayFormat(if (html) Telemetry.DisplayFormat.HTML else Telemetry.DisplayFormat.CLASSIC)
 
             battery.update()
             val batteryWarning = listOfNotNull(battery.warning())
@@ -221,8 +229,8 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
         for (i in hubs.indices) hubs[i].clearBulkCache()
         val readsOverBudget = deviceReader.checkBudget(readerSettings.budget) { RobotLog.ww(LOG_TAG, "%s", it) }
         if (report.isCollecting) {
-            warnings.forEach { report.show("⚠ $it") }
-            if (readsOverBudget != null) report.show("⚠ $readsOverBudget")
+            warnings.forEach { report.show(Styled.colored("⚠ $it", Styled.WARNING)) }
+            if (readsOverBudget != null) report.show(Styled.colored("⚠ $readsOverBudget", Styled.WARNING))
             if (started) {
                 loopTimer.report()
                 battery.report()
@@ -236,13 +244,17 @@ abstract class CoroutineOpMode : LinearOpMode(), FtcHost {
         deviceReader.rethrowFailure()
         runner.tick()
         report.timed("telemetry") {
-            val lines = report.finishLoop() ?: return@timed
-            for (line in lines) telemetry.addLine(line)
+            val lines = report.finishLoop(html) ?: return@timed
+            // One block of HTML, which shows its lines the same whether the Driver Station puts each line apart or not
+            if (html) telemetry.addLine(lines.joinToString("<br>")) else for (line in lines) telemetry.addLine(line)
             telemetry.update()
         }
     }
 
     private val memory = MemoryProfile()
+
+    /** Whether the Driver Station shows lines as HTML, with bold and colors: `telemetry.html`, read at INIT */
+    private var html = false
 
     private val loopSettings = object : ConfigScope {
         override val configScope = "loop"

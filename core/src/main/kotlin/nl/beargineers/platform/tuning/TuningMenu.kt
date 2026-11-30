@@ -135,7 +135,7 @@ class TuningMenu(private val session: TuningSession, private val keys: MenuKeys)
         tuning.settings.forEachIndexed { i, setting ->
             val label = setting.key.removePrefix(tuning.owner.configScope + ".")
             val value = session.valueOf(setting)
-            show(settingLines.line(i, label, value))
+            session.telemetry.show(settingLines.line(i, label, value))
         }
         show(
             buildString {
