@@ -1,6 +1,7 @@
 package nl.beargineers.platform.gradle
 
 import org.gradle.api.DefaultTask
+import org.gradle.api.NamedDomainObjectContainer
 import org.gradle.api.Project
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -22,6 +23,9 @@ import javax.inject.Inject
  * Driver Station, that one opmode, and ends. The opmodes' own code runs, outside Android, the way the module's unit
  * tests do; BearPlatform's simulator stands in for the robot (see `nl.beargineers.platform.ftc.sim.Simulator`). The
  * robot's graphs and settings pages are there too.
+ *
+ * Code only the simulator runs, like the season's field with its balls and how the robot's mechanisms handle them, goes
+ * in the module's `src/sim/kotlin`: it is built with the unit tests, so it stays out of the robot's app.
  */
 abstract class Simulate : DefaultTask() {
     @get:Input
@@ -105,5 +109,21 @@ abstract class Simulate : DefaultTask() {
             val unitTests = testOptions.javaClass.getMethod("getUnitTests").invoke(testOptions)
             unitTests.javaClass.getMethod("setReturnDefaultValues", Boolean::class.javaPrimitiveType).invoke(unitTests, true)
         }
+
+        /**
+         * Adds the module's `src/sim` to the sources of its unit tests, on whose classpath the simulator runs: code only
+         * the simulator runs, kept out of the robot's app. By reflection, like [letAndroidMethodsDoNothing].
+         */
+        fun addSimulatorSources(project: Project) {
+            val android = project.extensions.getByName("android")
+            val sourceSets = android.javaClass.getMethod("getSourceSets").invoke(android) as NamedDomainObjectContainer<*>
+            val test = sourceSets.getByName("test")
+            val java = test.javaClass.getMethod("getJava").invoke(test)
+            val srcDir = java.javaClass.getMethod("srcDir", Any::class.java)
+            for (folder in SIMULATOR_SOURCES) srcDir.invoke(java, folder)
+        }
+
+        /** Where a module's simulator-only code is: Kotlin, and Java too */
+        val SIMULATOR_SOURCES = listOf("src/sim/kotlin", "src/sim/java")
     }
 }

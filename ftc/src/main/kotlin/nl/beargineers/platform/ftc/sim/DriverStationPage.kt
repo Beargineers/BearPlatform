@@ -13,7 +13,8 @@ import java.util.Locale
  * The simulator's Driver Station, in the browser: pick the robot configuration and an opmode, then INIT, START and
  * STOP, with the Driver Station's lines and the field view next to them. Gamepads plugged into the computer are gamepads
  * 1 and 2, as the browser reads them; the keyboard is gamepad 1 too. An autonomous stops after its 30 s, and queues the
- * TeleOp it names, as the Driver Station does.
+ * TeleOp it names, as the Driver Station does. With a season's field, it shows what the season says about it, like the
+ * score, and puts the field back as at the start of a match.
  */
 internal object DriverStationPage {
     const val PATH = "/bear/driverstation"
@@ -22,6 +23,7 @@ internal object DriverStationPage {
     const val START_PATH = "/bear/driverstation/start"
     const val STOP_PATH = "/bear/driverstation/stop"
     const val GAMEPAD_PATH = "/bear/driverstation/gamepad"
+    const val RESET_PATH = "/bear/driverstation/reset"
 
     fun register(pages: SimulatorPages, simulator: Simulator) {
         pages.register(PATH, WebHandler { respond(Status.OK, "text/html; charset=UTF-8", html()) })
@@ -32,6 +34,7 @@ internal object DriverStationPage {
         })
         pages.register(STOP_PATH, WebHandler { session -> post(session) { simulator.stop().let { ok() } } })
         pages.register(GAMEPAD_PATH, WebHandler { session -> post(session) { gamepad(simulator, session) } })
+        pages.register(RESET_PATH, WebHandler { session -> post(session) { simulator.resetField().let { ok() } } })
     }
 
     private fun init(simulator: Simulator, session: IHTTPSession): Response {
@@ -64,6 +67,8 @@ internal object DriverStationPage {
             append(",\"failure\":").append(status.failure?.let(json) ?: "null")
             append(",\"selected\":").append(simulator.selected?.let { json(it.name) } ?: "null")
             append(",\"robot\":").append(simulator.robotConfiguration?.let(json) ?: "null")
+            append(",\"season\":").append(simulator.hasSeason)
+            append(",\"arena\":").append(simulator.fieldStatus?.let(json) ?: "null")
             append(",\"robots\":[").append(simulator.robotConfigurations.joinToString(",") { json(it) })
             append("],\"opmodes\":[")
             simulator.opModes.joinTo(this, ",") { "{\"name\":${json(it.name)},\"autonomous\":${it.autonomous}}" }
@@ -92,6 +97,7 @@ internal object DriverStationPage {
         |${GraphsPage.FIELD_STYLE}
         |.big { font-size: 17px; padding: 10px 22px; min-width: 90px; }
         |#status { font-weight: 600; }
+        |#arena { white-space: pre-line; }
         |#keys { width: auto; }
         |#keys td:first-child { font-family: ui-monospace, Menlo, monospace; white-space: nowrap; }
         |</style>
@@ -108,8 +114,10 @@ internal object DriverStationPage {
         |  <button id="start" class="big" type="button">START</button>
         |  <button id="stop" class="big" type="button">STOP</button>
         |  <span id="status"></span>
+        |  <button id="reset" type="button" hidden>Reset field</button>
         |</div>
         |<p id="failure" class="bad"></p>
+        |<p id="arena"></p>
         |<div id="top">
         |  <canvas id="field" hidden></canvas>
         |  <div id="station"><h2>Telemetry</h2><pre id="lines"></pre></div>
@@ -145,6 +153,8 @@ internal object DriverStationPage {
         const linesEl = document.getElementById('lines');
         const fieldEl = document.getElementById('field');
         const padsEl = document.getElementById('pads');
+        const resetEl = document.getElementById('reset');
+        const arenaEl = document.getElementById('arena');
         let opmodesShown = '', robotsShown = '', selectedShown = null, run = null, now = 0, field = null, track = [];
 
         async function post(path) {
@@ -154,6 +164,7 @@ internal object DriverStationPage {
         initEl.onclick = () => post('$INIT_PATH?opmode=' + encodeURIComponent(opmodeEl.value) + '&robot=' + encodeURIComponent(robotEl.value));
         startEl.onclick = () => post('$START_PATH');
         stopEl.onclick = () => post('$STOP_PATH');
+        resetEl.onclick = () => { post('$RESET_PATH'); resetEl.blur(); };
         // Arrow keys are the dpad, not the next option
         for (const select of [robotEl, opmodeEl]) select.onchange = () => select.blur();
 
@@ -206,6 +217,8 @@ internal object DriverStationPage {
               s.state === 'RUNNING' ? s.opmode + ': ' + clock(s.seconds) + (s.remaining === null ? '' : ', ' + clock(s.remaining) + ' left') :
               s.opmode ? s.opmode + ' stopped' : 'Pick an opmode, then INIT';
             if (s.failure) failureEl.textContent = 'The opmode failed: ' + s.failure;
+            resetEl.hidden = !s.season;
+            arenaEl.textContent = s.arena || '';
           } catch (e) {
             statusEl.textContent = 'Not connected to the simulator';
           }

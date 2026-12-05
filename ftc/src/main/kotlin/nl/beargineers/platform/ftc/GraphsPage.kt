@@ -78,7 +78,9 @@ internal object GraphsPage {
             append(",\"lines\":[")
             telemetry?.lines.orEmpty().joinTo(this, ",") { json(it) }
             append("]")
-            telemetry?.field?.let { append(",\"field\":").append(fieldJson(it)) }
+            val drawing = telemetry?.field
+            val scene = RobotEnvironment.current.scene
+            if (drawing != null || scene != null) append(",\"field\":").append(fieldJson(drawing, scene))
             append(",\"commands\":[")
             commands.joinTo(this, ",") {
                 "{\"name\":${json(it.name)},\"started\":${it.started},\"finished\":${it.finished}}"
@@ -140,12 +142,18 @@ internal object GraphsPage {
 
     /**
      * The field view's drawing: the field's size and which way its x axis points, as the season's field says (with
-     * none, x points away from the audience), then cm and degrees
+     * none, x points away from the audience), then cm and degrees. The [scene] is the simulator's, see
+     * [RobotEnvironment.scene].
      */
-    fun fieldJson(drawing: FieldDrawing): String = buildString {
+    fun fieldJson(drawing: FieldDrawing?, scene: String? = null): String = buildString {
         val field = Config.field
         append("{\"half\":").append(tenths((field?.halfSize ?: DEFAULT_HALF_FIELD).inCm))
         append(",\"xAxis\":").append(json((field?.xAxis ?: FieldDirection.AWAY_FROM_AUDIENCE).name))
+        if (scene != null) append(",\"scene\":").append(scene)
+        if (drawing == null) {
+            append(",\"path\":[],\"marks\":[]}")
+            return@buildString
+        }
         drawing.robot?.let { robot ->
             append(",\"robot\":{").append(pose(robot.pose))
             append(",\"length\":").append(tenths(robot.length.inCm))
@@ -277,6 +285,55 @@ function drawField(canvas, field, track, now, span) {
     g.fillText(String(i + 1), margin / 2, margin + inner * (5.5 - i) / 6);
   }
 
+  // The simulator's field: its elements, then the balls on the tiles and those field elements hold. A ball is
+  // [x, y, radius, color, height, where]: where is 0 free, 1 in the robot, 2 held by the field.
+  const scene = field.scene;
+  const lifted = b => b[5] === 0 && b[4] > b[2] + 1;
+  function shape(s) {
+    g.setLineDash(s.d ? [4, 3] : []);
+    if (s.k === 'text') {
+      const [x, y] = at(s.x, s.y);
+      g.fillStyle = s.c;
+      g.font = '10px system-ui, sans-serif';
+      g.textAlign = 'center';
+      g.fillText(s.t, x, y);
+      return;
+    }
+    g.beginPath();
+    if (s.k === 'circle') {
+      const [x, y] = at(s.x, s.y);
+      g.arc(x, y, s.r * scale, 0, 2 * Math.PI);
+    } else {
+      s.p.forEach(([px, py], i) => { const [x, y] = at(px, py); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+      if (!s.open) g.closePath();
+    }
+    if (s.f) { g.fillStyle = s.f; g.fill(); }
+    if (s.s) { g.strokeStyle = s.s; g.lineWidth = s.w || 1.5; g.stroke(); }
+    g.setLineDash([]);
+  }
+  // In the air, a ball looks bigger the higher it is, over its shadow
+  function ball(b) {
+    const [x, y] = at(b[0], b[1]);
+    const up = lifted(b);
+    if (up) {
+      g.fillStyle = 'rgba(0, 0, 0, 0.2)';
+      g.beginPath();
+      g.arc(x, y, b[2] * scale, 0, 2 * Math.PI);
+      g.fill();
+    }
+    g.fillStyle = b[3];
+    g.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+    g.lineWidth = 0.8;
+    g.beginPath();
+    g.arc(x, y, Math.max(2, b[2] * scale * (up ? 1 + b[4] / 250 : 1)), 0, 2 * Math.PI);
+    g.fill();
+    g.stroke();
+  }
+  if (scene) {
+    for (const s of scene.shapes) shape(s);
+    for (const b of scene.balls) if (b[5] !== 1 && !lifted(b)) ball(b);
+  }
+
   const recent = track.filter(p => p[0] >= now - span);
   if (recent.length > 1) {
     g.strokeStyle = accent;
@@ -343,7 +400,20 @@ function drawField(canvas, field, track, now, span) {
     g.fillText(m.label, x + 7, y - 7);
   }
 
+  // Where the simulated robot really is, when the robot's code doesn't say, or says it is elsewhere
+  const real = scene && scene.robot;
+  if (real && (!robot || Math.hypot(real.x - robot.x, real.y - robot.y) > 3 || Math.abs((real.h - robot.h + 540) % 360 - 180) > 3)) {
+    g.globalAlpha = 0.5;
+    outline(real, real.length, real.width, !!robot);
+    g.globalAlpha = 1;
+  }
   if (robot) outline(robot, robot.length, robot.width, false);
+  // What the simulated robot's mechanisms draw, where it really is, then what it holds, then what flies, over everything
+  if (real && real.shapes) for (const s of real.shapes) shape(s);
+  if (scene) {
+    for (const b of scene.balls) if (b[5] === 1) ball(b);
+    for (const b of scene.balls) if (lifted(b)) ball(b);
+  }
 }
     """.trimIndent()
 

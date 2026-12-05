@@ -16,7 +16,7 @@ import java.util.Properties
  * - `downloadMatchLogs` downloads the SDK's match logs into `matchLogs/`, and deletes them from the robot;
  * - `robotCommand --name="forward 60 cm"` starts a command the running opmode offers; without a name, it lists them;
  * - `simulate` runs the opmodes on this computer, on a simulated robot, from a Driver Station in the browser;
- *   `--opmode="Auto"` runs that one.
+ *   `--opmode="Auto"` runs that one. Code only the simulator runs goes in the module's `src/sim/kotlin`.
  *
  * They reach the robot on its WiFi. Over USB, set `bear.robot=usb` (in `gradle.properties`, or `-Pbear.robot=usb`):
  * they forward the robot's port with adb first.
@@ -56,6 +56,7 @@ class BearPlatformPlugin : Plugin<Project> {
         // The simulator runs the app module's classes as its unit tests do, so it comes with the Android plugin's tasks
         project.plugins.withId("com.android.application") {
             Simulate.letAndroidMethodsDoNothing(project)
+            Simulate.addSimulatorSources(project)
             project.tasks.register("simulate", Simulate::class.java) { task ->
                 task.group = "robot"
                 task.description = "Runs the opmodes on this computer, on a simulated robot, from a Driver Station at http://localhost:8080/bear/driverstation. --opmode=\"Auto\" runs that one."

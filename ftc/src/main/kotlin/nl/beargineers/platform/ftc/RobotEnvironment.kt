@@ -29,6 +29,12 @@ internal interface RobotEnvironment {
     /** Where a Driver Station page is, among the robot's pages: the simulator's; null on the Control Hub */
     val driverStationPage: String? get() = null
 
+    /**
+     * What the field view draws of the field, besides what the robot's code draws: the simulator's balls, field
+     * elements and robot, as JSON; null on the Control Hub
+     */
+    val scene: String? get() = null
+
     fun info(message: String)
 
     fun warn(message: String)

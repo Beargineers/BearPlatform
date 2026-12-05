@@ -5,6 +5,7 @@ import com.qualcomm.robotcore.eventloop.opmode.Disabled
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp
 import com.qualcomm.robotcore.hardware.Gamepad
+import nl.beargineers.platform.config.Config
 import nl.beargineers.platform.ftc.ConfigFiles
 import nl.beargineers.platform.ftc.FtcHost
 import nl.beargineers.platform.ftc.RobotChoice
@@ -27,7 +28,8 @@ import kotlin.time.Duration.Companion.seconds
  *
  * Every device the robot's code asks for is there (see [SimulatedHardwareMap]); a mecanum drive moves the robot, and
  * the Pinpoint reports where it is (see [SimulatedRobot]). One simulated robot stays on the field from one opmode to the
- * next, as a real one does. The robot's config is the module's [config], and settings the robot keeps between runs,
+ * next, as a real one does. With a [season], the field has the season's balls and field elements on it, and with
+ * [robotSimulations], the robot's mechanisms handle the balls (see [Arena]). The robot's config is the module's [config], and settings the robot keeps between runs,
  * like the remembered choices, go to [settings]. With [port], the robot's web pages are served on this computer while
  * it is [open], with a Driver Station page (see [SimulatorPages] and [DriverStationPage]).
  *
@@ -57,9 +59,16 @@ class Simulator(
      * START and after STOP: where nothing else shows them, but not with the Driver Station page open
      */
     private val linesInOutput: Boolean = true,
+    /** The season's field, with its balls and field elements; none has an empty field */
+    private val season: SimulatedSeason? = null,
+    /** How robots' mechanisms handle balls, by the robot's type */
+    robotSimulations: List<RobotSimulation<*>> = emptyList(),
 ) {
     private val started = System.nanoTime()
-    private val robot = SimulatedRobot()
+    private val robot = SimulatedRobot().apply {
+        arena.season = season
+        arena.simulations = robotSimulations
+    }
     private val laptop = Laptop()
     private val hardware = SimulatedHardwareMap(robot)
 
@@ -107,6 +116,10 @@ class Simulator(
         check(supervisor == null) { "The simulator is open already" }
         previous = RobotEnvironment.current
         RobotEnvironment.current = laptop
+        robot.arena.onShot = { laptop.info("Shot: $it") }
+        // The field view draws the season's field before the robot's code says which it is
+        season?.let { Config.field = it.field }
+        resetField()
         val served = port?.let { first ->
             val pages = SimulatorPages(laptop.config, laptop::info).also { this.pages = it }
             DriverStationPage.register(pages, this)
@@ -133,6 +146,23 @@ class Simulator(
             previous = null
         }
     }
+
+    /** Puts the field back as it is at the start of a match: the season's balls where they start, the robot's preloads in it */
+    fun resetField() {
+        robot.now { robot.arena.reset() }
+    }
+
+    /**
+     * What the season says about the field, like the score, and where the last shot went; null without a season, or
+     * when it says nothing
+     */
+    val fieldStatus: String?
+        get() = robot.now {
+            listOfNotNull(robot.arena.status(), robot.arena.lastShot?.let { "Last shot: $it" }).joinToString("\n").ifEmpty { null }
+        }
+
+    /** Whether the field has a season's balls and elements on it */
+    val hasSeason: Boolean get() = season != null
 
     /** Picks [configuration] for the next INIT */
     fun pickRobotConfiguration(configuration: String?) {
@@ -182,6 +212,7 @@ class Simulator(
         showScreen(run.screen)
         run.opModeRun.failure?.let { output("The opmode failed: ${it.stackTraceToString().lines().take(12).joinToString("\n")}") }
         output("The robot is at ${robot.pose}")
+        fieldStatus?.let { output("The field: $it") }
         // An autonomous queues its TeleOp, as on the Driver Station
         val next = run.opMode.preselectTeleOp?.let { name -> opModes.firstOrNull { it.name == name } }
         if (next != null) selected = next
@@ -336,6 +367,7 @@ class Simulator(
             "Pick $configuration with --robot" + if (port != null) ", or on the Driver Station page" else ""
         override val settingsElsewhere = emptySet<String>()
         override val driverStationPage: String? get() = if (port != null) DriverStationPage.PATH else null
+        override val scene: String get() = robot.now { robot.arena.sceneJson() }
         override val config = RobotConfig(
             // Edits made while simulating last until the module's config file changes, as on the robot until the next install
             ConfigFiles(File(settings, "BearPlatformConfig"), this@Simulator.config.lastModified().toString()) {
@@ -386,6 +418,19 @@ class Simulator(
             val choice = runCatching { type?.getField("INSTANCE")?.get(null) as? RobotChoice<*> }.getOrNull()
             choice?.configurations.orEmpty()
         }.toSortedSet()
+
+        /** The seasons whose fields are among the classes in [places]: objects of [SimulatedSeason] in a module's `src/sim` */
+        fun seasons(places: List<File>): List<SimulatedSeason> = objectsOf(places, SimulatedSeason::class.java)
+
+        /** The robots' simulations among the classes in [places]: objects of [RobotSimulation] in a module's `src/sim` */
+        fun robotSimulations(places: List<File>): List<RobotSimulation<*>> = objectsOf(places, RobotSimulation::class.java)
+
+        // The Kotlin objects of [type] among the classes in [places]
+        private fun <T> objectsOf(places: List<File>, type: Class<T>): List<T> = places.flatMap(::classNames).mapNotNull { className ->
+            val found = runCatching { Class.forName(className, false, Simulator::class.java.classLoader) }.getOrNull()
+                ?.takeIf { type.isAssignableFrom(it) && !Modifier.isAbstract(it.modifiers) } ?: return@mapNotNull null
+            runCatching { type.cast(found.getField("INSTANCE").get(null)) }.getOrNull()
+        }
 
         /** [type] as the Driver Station lists it, by its annotation, or by its class name without one */
         fun entry(type: Class<out LinearOpMode>): OpModeEntry {
@@ -438,6 +483,9 @@ class Simulator(
             // Without one picked, the only robot configuration the app has robots for, as there is no other to pick
             val known = robotConfigurations(places)
             val robot = options["robot"] ?: known.singleOrNull()
+            val season = seasons(places).firstOrNull()
+            val simulations = robotSimulations(places)
+            season?.let { println("Field: ${it.javaClass.simpleName}" + if (simulations.isEmpty()) "" else ", with " + simulations.joinToString { s -> s.javaClass.simpleName }) }
             val simulator = Simulator(
                 config = File(options["config"] ?: "src/main/res/raw/config.properties"),
                 settings = File(options["settings"] ?: "build/simulator/settings"),
@@ -447,6 +495,8 @@ class Simulator(
                 robotConfigurations = known,
                 // The Driver Station page shows the lines; one opmode on its own has only the output to show them
                 linesInOutput = options["opmode"] != null,
+                season = season,
+                robotSimulations = simulations,
             )
             val wanted = options["opmode"]
             if (wanted == null) {

@@ -61,7 +61,7 @@ internal class SimulatedHardwareMap(private val robot: SimulatedRobot) : Hardwar
     @Synchronized
     override fun <T> tryGet(classOrInterface: Class<out T>, deviceName: String): T? {
         val device = devices[deviceName]?.takeIf { classOrInterface.isInstance(it) }
-            ?: create(classOrInterface)?.also { devices[deviceName] = it }
+            ?: create(classOrInterface, deviceName)?.also { devices[deviceName] = it }
         @Suppress("UNCHECKED_CAST")
         return device as T?
     }
@@ -70,7 +70,7 @@ internal class SimulatedHardwareMap(private val robot: SimulatedRobot) : Hardwar
     @Synchronized
     fun simulated(device: Any): Any? = simulations[device]
 
-    private fun create(type: Class<*>): Any? = when (type) {
+    private fun create(type: Class<*>, name: String): Any? = when (type) {
         DcMotorEx::class.java, DcMotor::class.java, DcMotorSimple::class.java -> SimulatedMotor(robot).let { simulating(it.device, it) }
         Servo::class.java -> SimulatedServo(robot).let { simulating(it.device, it) }
         CRServo::class.java -> SimulatedCRServo().device
@@ -79,14 +79,15 @@ internal class SimulatedHardwareMap(private val robot: SimulatedRobot) : Hardwar
         // A switch or beam break that isn't pressed or broken: its line high
         DigitalChannel::class.java -> fake<DigitalChannel> { method, _ -> if (method == "getState") true else Unanswered }
         LED::class.java -> LED(fake<DigitalChannelController> { _, _ -> Unanswered }, 0)
-        DistanceSensor::class.java -> fake<DistanceSensor> { method, _ ->
-            if (method == "getDistance") DistanceSensor.distanceOutOfRange else Unanswered
+        // Seeing the balls in its line of sight, if the robot's simulation puts it on the robot; nothing otherwise
+        DistanceSensor::class.java -> fake<DistanceSensor> { method, args ->
+            if (method == "getDistance") distance(name, args[0] as DistanceUnit) else Unanswered
         }
-        // REV's Color Sensor V3, as the SDK offers it, seeing nothing
-        NormalizedColorSensor::class.java -> fakeOf<NormalizedColorSensor>(BroadcomColorSensor::class.java, DistanceSensor::class.java) { method, _ ->
+        // REV's Color Sensor V3, as the SDK offers it, seeing a ball's color like the distance sensor sees the ball
+        NormalizedColorSensor::class.java -> fakeOf<NormalizedColorSensor>(BroadcomColorSensor::class.java, DistanceSensor::class.java) { method, args ->
             when (method) {
-                "getNormalizedColors" -> NormalizedRGBA()
-                "getDistance" -> DistanceSensor.distanceOutOfRange
+                "getNormalizedColors" -> colors(name)
+                "getDistance" -> distance(name, args[0] as DistanceUnit)
                 "getParameters" -> BroadcomColorSensor.Parameters.createForAPDS9151()
                 "initialize" -> true
                 else -> Unanswered
@@ -96,6 +97,21 @@ internal class SimulatedHardwareMap(private val robot: SimulatedRobot) : Hardwar
     }
 
     private fun simulating(device: Any, simulation: Any): Any = device.also { simulations[it] = simulation }
+
+    private fun distance(device: String, unit: DistanceUnit): Double =
+        robot.now { robot.arena.distanceSeen(device) }?.let(unit::fromCm) ?: DistanceSensor.distanceOutOfRange
+
+    // The color of the ball the sensor sees, as REV's sensor reports it, from 0 to 1; dark without one
+    private fun colors(device: String): NormalizedRGBA {
+        val ball = robot.now { robot.arena.ballSeen(device) } ?: return NormalizedRGBA()
+        val hex = ball.kind.color.removePrefix("#").takeIf { it.length == 6 && it.all(Char::isLetterOrDigit) } ?: return NormalizedRGBA()
+        return NormalizedRGBA().apply {
+            red = hex.substring(0, 2).toInt(16) / 255f
+            green = hex.substring(2, 4).toInt(16) / 255f
+            blue = hex.substring(4, 6).toInt(16) / 255f
+            alpha = 1f
+        }
+    }
 }
 
 /**
@@ -151,6 +167,20 @@ internal class SimulatedMotor(private val robot: SimulatedRobot) {
                 else -> Unanswered
             }
         }
+    }
+
+    /** Its speed now, in ticks per second */
+    @Synchronized
+    fun speedNow(): Double {
+        advance()
+        return speed
+    }
+
+    /** Takes [share] of its speed away, as a ball a flywheel shoots does */
+    @Synchronized
+    fun slowDown(share: Double) {
+        advance()
+        speed *= 1 - share
     }
 
     // How the speed and the encoder changed since the last call: towards the target speed, exactly, as the power stayed
