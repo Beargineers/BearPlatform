@@ -4,8 +4,10 @@ import com.qualcomm.robotcore.hardware.VoltageSensor
 import nl.beargineers.platform.config.Config
 import nl.beargineers.platform.ftc.sim.Unanswered
 import nl.beargineers.platform.ftc.sim.fake
+import nl.beargineers.platform.geometry.Alliance
 import nl.beargineers.platform.geometry.Field
 import nl.beargineers.platform.geometry.FieldDirection
+import nl.beargineers.platform.geometry.FieldShape
 import nl.beargineers.platform.geometry.FieldSymmetry
 import nl.beargineers.platform.geometry.Point
 import nl.beargineers.platform.geometry.Pose
@@ -142,6 +144,40 @@ class GraphsPageTest {
             )
             Config.field = Field(xAxis = FieldDirection.TOWARD_AUDIENCE, symmetry = FieldSymmetry.FLIP_Y, tileSize = 60.cm)
             assertTrue(""""field":{"half":180.0,"xAxis":"TOWARD_AUDIENCE",""" in GraphsPage.data(telemetry, run = 1, running = true, since = 0))
+            assertEquals("""{"shapes":[]}""", GraphsPage.layoutJson())
+        } finally {
+            Config.field = season
+        }
+    }
+
+    @Test
+    fun aSeasonsLayoutComesOnItsOwnOnceForEachField() {
+        val season = Config.field
+        try {
+            val field = Field(xAxis = FieldDirection.AWAY_FROM_AUDIENCE, symmetry = FieldSymmetry.ROTATE_180) {
+                // A zone of red's, and blue's, turned half a turn
+                val red = listOf(Point(0.cm, 100.cm), Point(50.cm, 100.cm), Point(50.cm, 150.cm))
+                listOf(
+                    FieldShape.polygon(red, fill = "#e03131"),
+                    FieldShape.polygon(red.map { forAlliance(it, Alliance.BLUE) }, line = "#1c7ed6", dashed = true),
+                    FieldShape.label(Point(0.cm, 0.cm), "HIVE"),
+                )
+            }
+            Config.field = field
+            telemetry.startLoop()
+            telemetry.drawRobot(Pose.ZERO, 45.cm, 45.cm)
+            telemetry.finishLoop()
+
+            // The data only says which field's layout to draw
+            val data = GraphsPage.data(telemetry, run = 1, running = true, since = 0)
+            assertTrue(""""xAxis":"AWAY_FROM_AUDIENCE","layout":${System.identityHashCode(field)},"robot":""" in data, data)
+            assertEquals(
+                """{"shapes":[""" +
+                    """{"k":"poly","p":[[0.0,100.0],[50.0,100.0],[50.0,150.0]],"f":"#e03131","s":null,"d":false},""" +
+                    """{"k":"poly","p":[[-0.0,-100.0],[-50.0,-100.0],[-50.0,-150.0]],"f":null,"s":"#1c7ed6","d":true},""" +
+                    """{"k":"text","x":0.0,"y":0.0,"t":"HIVE","c":"#868e96"}]}""",
+                GraphsPage.layoutJson(),
+            )
         } finally {
             Config.field = season
         }

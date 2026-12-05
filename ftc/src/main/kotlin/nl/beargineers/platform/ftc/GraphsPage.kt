@@ -52,6 +52,7 @@ internal object LiveTelemetry {
 internal object GraphsPage {
     const val PATH = "/bear/graphs"
     const val DATA_PATH = "/bear/graphs/data"
+    const val LAYOUT_PATH = "/bear/graphs/layout"
     const val COMMAND_PATH = "/bear/command"
     const val APPLY_PATH = "/bear/tuning/apply"
 
@@ -142,13 +143,15 @@ internal object GraphsPage {
 
     /**
      * The field view's drawing: the field's size and which way its x axis points, as the season's field says (with
-     * none, x points away from the audience), then cm and degrees. The [scene] is the simulator's, see
-     * [RobotEnvironment.scene].
+     * none, x points away from the audience), then cm and degrees. With a season's layout, which field's it is: the
+     * page gets the layout itself from [LAYOUT_PATH] once for each field, not with every poll. The [scene] is the
+     * simulator's, see [RobotEnvironment.scene].
      */
     fun fieldJson(drawing: FieldDrawing?, scene: String? = null): String = buildString {
         val field = Config.field
         append("{\"half\":").append(tenths((field?.halfSize ?: DEFAULT_HALF_FIELD).inCm))
         append(",\"xAxis\":").append(json((field?.xAxis ?: FieldDirection.AWAY_FROM_AUDIENCE).name))
+        if (field != null && field.layout.isNotEmpty()) append(",\"layout\":").append(System.identityHashCode(field))
         if (scene != null) append(",\"scene\":").append(scene)
         if (drawing == null) {
             append(",\"path\":[],\"marks\":[]}")
@@ -168,6 +171,10 @@ internal object GraphsPage {
         }
         append("]}")
     }
+
+    /** The season's layout, `{"shapes":[...]}`: none without a season's field */
+    fun layoutJson(): String =
+        Config.field?.layout.orEmpty().joinToString(",", prefix = "{\"shapes\":[", postfix = "]}") { it.json() }
 
     private fun pose(pose: Pose) =
         "\"x\":${tenths(pose.x.inCm)},\"y\":${tenths(pose.y.inCm)},\"h\":${tenths(pose.heading.inDegrees)}"
@@ -223,8 +230,8 @@ internal object GraphsPage {
         "#station h2 { margin-top: 0; }"
 
     /**
-     * Draws the field view, `drawField(canvas, field, track, now, span)`, from what [fieldJson] says: for this page, and
-     * the simulator's Driver Station page
+     * Draws the field view, `drawField(canvas, field, track, now, span)`, from what [fieldJson] says, with the season's
+     * layout, which `fieldLayout(field)` keeps: for this page, and the simulator's Driver Station page
      */
     internal val FIELD_SCRIPT = """
 // Field directions as the audience sees them: [to the right, away from the audience]
@@ -233,8 +240,21 @@ const DIRECTIONS = {
 };
 const MARK = '#e8590c';
 
-// The field as the audience sees it, the audience at the bottom, on [canvas]: tiles, the robot's [track] of
-// [time, x, y] for the last [span] seconds before [now], where it drives to, the marks, and the robot
+// The season's layout, its zones and field elements, for the field [field] says: asked for once for each field, as it
+// never changes. The pages wait for it before drawing.
+let layoutOf = null, layoutShapes = [];
+async function fieldLayout(field) {
+  const key = field && field.layout;
+  if (!key || key === layoutOf) return;
+  try {
+    layoutShapes = (await (await fetch('$LAYOUT_PATH', { cache: 'no-store' })).json()).shapes;
+    layoutOf = key;
+  } catch (e) {
+  }
+}
+
+// The field as the audience sees it, the audience at the bottom, on [canvas]: tiles, the season's layout, the robot's
+// [track] of [time, x, y] for the last [span] seconds before [now], where it drives to, the marks, and the robot
 function drawField(canvas, field, track, now, span) {
   canvas.hidden = !field;
   if (!field) return;
@@ -285,10 +305,8 @@ function drawField(canvas, field, track, now, span) {
     g.fillText(String(i + 1), margin / 2, margin + inner * (5.5 - i) / 6);
   }
 
-  // The simulator's field: its elements, then the balls on the tiles and those field elements hold. A ball is
-  // [x, y, radius, color, height, where]: where is 0 free, 1 in the robot, 2 held by the field.
-  const scene = field.scene;
-  const lifted = b => b[5] === 0 && b[4] > b[2] + 1;
+  // A shape of the season's layout, or the simulator's: {k: 'poly', p: points, open}, {k: 'circle', x, y, r} or
+  // {k: 'text', x, y, t: text, c: color}, filled with f, outlined in s, w pixels wide, dashed if d
   function shape(s) {
     g.setLineDash(s.d ? [4, 3] : []);
     if (s.k === 'text') {
@@ -311,6 +329,12 @@ function drawField(canvas, field, track, now, span) {
     if (s.s) { g.strokeStyle = s.s; g.lineWidth = s.w || 1.5; g.stroke(); }
     g.setLineDash([]);
   }
+  if (field.layout && field.layout === layoutOf) for (const s of layoutShapes) shape(s);
+
+  // The simulator's field: its elements, then the balls on the tiles and those field elements hold. A ball is
+  // [x, y, radius, color, height, where]: where is 0 free, 1 in the robot, 2 held by the field.
+  const scene = field.scene;
+  const lifted = b => b[5] === 0 && b[4] > b[2] + 1;
   // In the air, a ball looks bigger the higher it is, over its shadow
   function ball(b) {
     const [x, y] = at(b[0], b[1]);
@@ -592,6 +616,7 @@ function drawField(canvas, field, track, now, span) {
             }
             now = data.time;
             field = data.field || null;
+            await fieldLayout(field);
             if (field && field.robot) {
               track.push([now, field.robot.x, field.robot.y]);
               track = track.filter(p => p[0] >= now - 60);

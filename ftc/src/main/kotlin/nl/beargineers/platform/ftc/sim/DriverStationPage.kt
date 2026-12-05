@@ -235,6 +235,7 @@ internal object DriverStationPage {
             }
             now = d.time;
             field = d.field || null;
+            await fieldLayout(field);
             if (field && field.robot) {
               track.push([now, field.robot.x, field.robot.y]);
               track = track.filter(p => p[0] >= now - 60);

@@ -53,6 +53,9 @@ enum class FieldSymmetry {
  *
  * Tiles are named the way the audience sees the field: columns A..F from left to right, rows 1..6 from the
  * audience side to the far side. See [tile].
+ *
+ * Its [layout], drawn on the graphs page's field view under the robot, shows where the season's zones and field
+ * elements are, on the robot as in the simulator.
  */
 class Field(
     /** Where +x points, as seen from the audience */
@@ -66,9 +69,19 @@ class Field(
     val redStation: FieldDirection? = null,
     /** The wall the blue drivers stand at; by default, the one across from red */
     val blueStation: FieldDirection? = redStation?.opposite,
+    /** What the field view draws of the field besides its tiles, given the field: with [forAlliance] for each alliance's */
+    layout: Field.() -> List<FieldShape> = { emptyList() },
 ) {
+    private val drawLayout = layout
+
     /** Distance from the field center to each wall */
     val halfSize: Distance get() = tileSize * 3
+
+    /**
+     * Its zones and field elements, as the field view draws them under the robot, like where robots PARK and where a
+     * field element stands: what never moves during a match
+     */
+    val layout: List<FieldShape> by lazy { drawLayout() }
 
     /**
      * A point on a tile: `tile("D4")` is the center of D4 and `tile("F6TR")` is the top right corner of F6.

@@ -25,7 +25,8 @@ import java.util.zip.ZipOutputStream
  * - `http://192.168.43.1:8080/bear/config` edits the config; changes take effect right away.
  * - `/bear/config.properties` gets (GET) or replaces (POST, `text/plain`) the config text, for scripts.
  * - `/bear/graphs` draws live graphs of what code records with `graph(...)`, shows the Driver Station lines, and has
- *   buttons for the commands the opmode offers; `/bear/graphs/data` is the same as JSON.
+ *   buttons for the commands the opmode offers; `/bear/graphs/data` is the same as JSON, and `/bear/graphs/layout` the
+ *   season's field layout its field view draws.
  * - `/bear/command?name=...` (POST) starts a command the opmode offers, for scripts.
  * - `/bear/tuning/apply?name=...` (POST) sets what a tuning of the `Tune` opmode suggests, like its page's button.
  * - `/bear/matchLogs` downloads the SDK's match logs as a zip, and deletes them from the robot.
@@ -47,6 +48,7 @@ object WebPages {
         manager.register(SettingsPage.RAW_PATH) { session -> rawConfig(config, session, log) }
         manager.register(GraphsPage.PATH) { html(Status.OK, GraphsPage.html()) }
         manager.register(GraphsPage.DATA_PATH) { session -> graphsData(session) }
+        manager.register(GraphsPage.LAYOUT_PATH) { json(Status.OK, GraphsPage.layoutJson()) }
         manager.register(GraphsPage.COMMAND_PATH) { session -> startCommand(session, log) }
         manager.register(GraphsPage.APPLY_PATH) { session -> applyTuning(session, log) }
     }

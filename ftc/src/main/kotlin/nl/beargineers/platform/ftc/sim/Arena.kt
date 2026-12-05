@@ -3,7 +3,9 @@ package nl.beargineers.platform.ftc.sim
 import nl.beargineers.platform.component.Robot
 import nl.beargineers.platform.config.Config
 import nl.beargineers.platform.ftc.GraphsPage
+import nl.beargineers.platform.ftc.json
 import nl.beargineers.platform.geometry.Field
+import nl.beargineers.platform.geometry.FieldShape
 import nl.beargineers.platform.geometry.Point
 import nl.beargineers.platform.units.Angle
 import nl.beargineers.platform.units.Distance
@@ -295,56 +297,6 @@ class BallStack internal constructor(val at: Point, val radius: Distance, privat
             ball.moveTo(at.x.inCm, at.y.inCm, z + ball.kind.radius)
             z += 2 * ball.kind.radius
         }
-    }
-}
-
-/** Where a point of a shape goes on the field, in cm: as it is for the field's shapes, by the robot's pose for its own */
-internal typealias Placing = (x: Double, y: Double) -> Pair<Double, Double>
-
-/**
- * Something drawn on the field view, like a zone or a field element: see [Arena.draw]. A robot's own shapes are in its
- * frame, and move with it: see [Mechanisms.drawing]. Colors as CSS has them, like `#e03131` or
- * `rgba(224, 49, 49, 0.2)`.
- */
-class FieldShape private constructor(private val write: (Placing) -> String) {
-    /** As JSON for the field view, where it is on the field */
-    internal val json: String get() = write { x, y -> x to y }
-
-    /** As JSON for the field view, its points placed by [place] */
-    internal fun json(place: Placing): String = write(place)
-
-    companion object {
-        /** A shape with corners at [points], filled with [fill] and outlined in [line], dashed or not */
-        fun polygon(points: List<Point>, fill: String? = null, line: String? = null, dashed: Boolean = false) = FieldShape { place ->
-            "{\"k\":\"poly\",\"p\":[" + points.joinToString(",") { at(place, it) } + "]" + colors(fill, line) + ",\"d\":$dashed}"
-        }
-
-        /** A circle around [center] */
-        fun circle(center: Point, radius: Distance, fill: String? = null, line: String? = null, dashed: Boolean = false) = FieldShape { place ->
-            val (x, y) = place(center.x.inCm, center.y.inCm)
-            "{\"k\":\"circle\",\"x\":${tenths(x)},\"y\":${tenths(y)},\"r\":${tenths(radius.inCm)}" + colors(fill, line) + ",\"d\":$dashed}"
-        }
-
-        /** A line from [from] to [to], [width] pixels wide */
-        fun line(from: Point, to: Point, color: String, width: Double = 2.0) = FieldShape { place ->
-            "{\"k\":\"poly\",\"p\":[${at(place, from)},${at(place, to)}]" + colors(null, color) + ",\"w\":$width,\"open\":true}"
-        }
-
-        /** [text] at [at] */
-        fun label(at: Point, text: String, color: String = "#868e96") = FieldShape { place ->
-            val (x, y) = place(at.x.inCm, at.y.inCm)
-            "{\"k\":\"text\",\"x\":${tenths(x)},\"y\":${tenths(y)},\"t\":${GraphsPage.json(text)},\"c\":${GraphsPage.json(color)}}"
-        }
-
-        private fun at(place: Placing, point: Point): String {
-            val (x, y) = place(point.x.inCm, point.y.inCm)
-            return "[${tenths(x)},${tenths(y)}]"
-        }
-
-        private fun colors(fill: String?, line: String?) =
-            ",\"f\":" + (fill?.let(GraphsPage::json) ?: "null") + ",\"s\":" + (line?.let(GraphsPage::json) ?: "null")
-
-        private fun tenths(cm: Double) = String.format(Locale.US, "%.1f", cm)
     }
 }
 
@@ -836,7 +788,7 @@ class Arena internal constructor(private val robot: SimulatedRobot) {
     internal fun sceneJson(): String = buildString {
         val motion = robot.motion()
         append("{\"shapes\":[")
-        (shapes + drawings.flatMap { it() }).joinTo(this, ",") { it.json }
+        (shapes + drawings.flatMap { it() }).joinTo(this, ",") { it.json() }
         append("],\"balls\":[")
         balls.joinTo(this, ",") { ball ->
             // Free, in the robot, or held by the field, like in a stack or a container

@@ -12,6 +12,7 @@ import nl.beargineers.platform.ftc.MecanumDrive
 import nl.beargineers.platform.ftc.Motor
 import nl.beargineers.platform.ftc.PinpointLocalizer
 import nl.beargineers.platform.ftc.ServoAxis
+import nl.beargineers.platform.geometry.FieldShape
 import nl.beargineers.platform.geometry.Point
 import nl.beargineers.platform.geometry.Pose
 import nl.beargineers.platform.units.cm
